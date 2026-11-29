@@ -5,6 +5,8 @@ import { guest } from "../middlewares/guest";
 import { query, uid, transaction, ownedProject, ownedRun, runView, workspace, projectList, recoverInterrupted, HttpError } from "../lib/store";
 import { curatedPlan, generateJson, planSchema, ProviderFailure } from "../lib/ai";
 import { launchRun, workerId } from "../lib/run-engine";
+import { decryptText, encryptText } from "../lib/crypto";
+import { getSiteControls, recordActivity } from "../lib/site-controls";
 
 const router: IRouter = Router();
 router.use(guest);
@@ -24,6 +26,13 @@ router.get("/projects", async (req, res): Promise<void> => {
 router.post("/projects", async (req, res): Promise<void> => {
   const input = validate(CreateProjectBody, req.body);
   if (!input.idea.trim()) throw new HttpError(400, "Describe something you want to build.");
+  const controls = await getSiteControls();
+  if (req.owner.kind === "guest" && !controls.guestAccessEnabled) {
+    throw new HttpError(403, "Guest project creation is currently paused. Please sign in to continue.");
+  }
+  if (!input.sample && !controls.aiEnabled) {
+    throw new HttpError(503, "AI project planning is temporarily paused by the administrator. Try the sample project instead.");
+  }
   let projectWorkspaceId: string | null = null;
   let projectGuestId: string | null = null;
   let column: "guest_id" | "workspace_id";
@@ -44,7 +53,7 @@ router.post("/projects", async (req, res): Promise<void> => {
     scopeId = req.owner.id;
   }
   const count = (await query(`SELECT count(*)::int AS n FROM projects WHERE ${column}=$1`, [scopeId])).rows[0].n;
-  if (count >= 10) throw new HttpError(429, "This workspace allows up to 10 projects.");
+  if (count >= controls.maxProjectsPerWorkspace) throw new HttpError(429, `This workspace allows up to ${controls.maxProjectsPerWorkspace} projects.`);
   let plan = curatedPlan;
   if (!input.sample) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -69,8 +78,9 @@ router.post("/projects", async (req, res): Promise<void> => {
   }
   const projectId = uid();
   await transaction(async c => {
+    const rawIdea = input.sample ? "Build a simple expense tracker." : input.idea;
     await c.query("INSERT INTO projects (id,guest_id,user_id,workspace_id,created_by,title,idea,language,level,plan_source) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9)",
-      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, plan.title, input.sample ? "Build a simple expense tracker." : input.idea, input.language, input.level, input.sample ? "curated" : "ai"]);
+      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, encryptText(plan.title), encryptText(rawIdea), input.language, input.level, input.sample ? "curated" : "ai"]);
     for (let mi = 0; mi < plan.milestones.length; mi++) {
       const m = plan.milestones[mi]!;
       const mid = uid();
@@ -86,7 +96,14 @@ router.post("/projects", async (req, res): Promise<void> => {
       : ["JavaScript", "TypeScript", "React"].includes(input.language)
         ? "// Your expense tracker starts here.\n// Describe an expense with a name, amount, and category.\n\nconst expenses = [];\n"
         : "";
-    await c.query("INSERT INTO drafts (project_id,code,question) VALUES ($1,$2,'')", [projectId, input.sample ? starter : ""]);
+    await c.query("INSERT INTO drafts (project_id,code,question) VALUES ($1,$2,'')", [projectId, input.sample ? encryptText(starter) : ""]);
+  });
+  await recordActivity({
+    actorKind: req.owner.kind,
+    actorRawId: req.owner.id,
+    eventType: "project.created",
+    status: "ok",
+    metadata: { language: input.language, level: input.level, sample: Boolean(input.sample) },
   });
   res.status(201).json(await workspace(projectId, req.owner));
 });
@@ -125,12 +142,12 @@ router.put("/projects/:projectId/draft", async (req, res): Promise<void> => {
   await ownedProject(projectId, req.owner);
   const input = validate(SaveDraftBody, req.body);
   await transaction(async c => {
-    await c.query("UPDATE drafts SET code=$2,question=$3,updated_at=clock_timestamp() WHERE project_id=$1", [projectId, input.code, input.question]);
+    await c.query("UPDATE drafts SET code=$2,question=$3,updated_at=clock_timestamp() WHERE project_id=$1", [projectId, encryptText(input.code), encryptText(input.question)]);
     // Safe actual database error: the transaction rolls back the draft update.
     if (input.simulateSaveFailure) await c.query("SELECT 1 / 0");
   });
   const row = (await query("SELECT * FROM drafts WHERE project_id=$1", [projectId])).rows[0];
-  res.json(SaveDraftResponse.parse({ code: row.code, question: row.question, updatedAt: row.updated_at.toISOString() }));
+  res.json(SaveDraftResponse.parse({ code: decryptText(row.code), question: decryptText(row.question), updatedAt: row.updated_at.toISOString() }));
 });
 router.patch("/projects/:projectId/tasks/:taskId", async (req, res): Promise<void> => {
   const projectId = idParam(req.params.projectId);
@@ -147,6 +164,10 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
   const projectId = idParam(req.params.projectId);
   const input = validate(StartRunBody, req.body);
   if (!input.question.trim()) throw new HttpError(400, "Enter a question for your tutor.");
+  const controls = await getSiteControls();
+  if (!controls.aiEnabled && !input.simulateFailure) {
+    throw new HttpError(503, "The AI tutor is temporarily paused by the administrator. Please try again shortly.");
+  }
   const project = await ownedProject(projectId, req.owner);
   if (input.taskId) {
     const task = (await query("SELECT t.id FROM tasks t JOIN milestones m ON t.milestone_id=m.id WHERE t.id=$1 AND m.project_id=$2", [input.taskId, projectId])).rows[0];
@@ -165,13 +186,16 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
       return { id: previous.id as string, created: false };
     }
     const count = (await c.query(`SELECT count(*)::int AS n FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.created_at>now()-interval '10 minutes'`, [scopeId])).rows[0].n;
-    if (count >= 15) throw new HttpError(429, "Public-demo limit reached: 15 tutor requests per 10 minutes. Please wait before sending another.");
+    if (count >= controls.maxRunsPer10Min) {
+      await recordActivity({ actorKind: req.owner.kind, actorRawId: req.owner.id, eventType: "run.rate_limited", status: "rate_limited", metadata: { mode: input.mode } });
+      throw new HttpError(429, `Rate limit reached: ${controls.maxRunsPer10Min} tutor requests per 10 minutes. Please wait before sending another.`);
+    }
     const running = (await c.query(`SELECT r.id FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.status='running' AND r.updated_at>now()-interval '3 minutes'`, [scopeId])).rows;
     if (running.length >= 2) throw new HttpError(429, "Two tutor requests are already running. Please wait for one to finish.");
     const runId = uid();
     await c.query("INSERT INTO runs (id,project_id,idempotency_key,input_hash,question,code,mode,task_id,simulated,worker_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-      [runId, projectId, input.idempotencyKey, hash, input.question, input.code, input.mode, input.taskId ?? null, input.simulateFailure ?? false, workerId]);
-    await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content) VALUES ($1,$2,$3,'user',$4)", [uid(), projectId, runId, input.question]);
+      [runId, projectId, input.idempotencyKey, hash, encryptText(input.question), encryptText(input.code), input.mode, input.taskId ?? null, input.simulateFailure ?? false, workerId]);
+    await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content) VALUES ($1,$2,$3,'user',$4)", [uid(), projectId, runId, encryptText(input.question)]);
     const finished = new Date();
     for (const e of [
       { step: "browser", label: "Learner's browser", start: received, end: received, summary: "Browser request received by Express. This timestamp is server receipt time, not network travel time." },
@@ -181,7 +205,16 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
       [uid(), runId, e.step, e.label, e.start, e.end, e.end.getTime() - e.start.getTime(), e.summary]);
     return { id: runId, created: true };
   });
-  if (result.created) launchRun(result.id, !!input.simulateFailure);
+  if (result.created) {
+    await recordActivity({
+      actorKind: req.owner.kind,
+      actorRawId: req.owner.id,
+      eventType: "run.started",
+      status: "ok",
+      metadata: { mode: input.mode, language: project.language, simulated: Boolean(input.simulateFailure) },
+    });
+    launchRun(result.id, !!input.simulateFailure);
+  }
   res.status(202).json(await runView(result.id));
 });
 router.get("/runs/:runId", async (req, res): Promise<void> => {

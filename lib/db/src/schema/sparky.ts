@@ -94,3 +94,34 @@ export const feedback = pgTable("feedback", {
   message: text("message").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const siteSettings = pgTable("site_settings", {
+  id: text("id").primaryKey(),
+  maintenanceMode: boolean("maintenance_mode").notNull().default(false),
+  aiEnabled: boolean("ai_enabled").notNull().default(true),
+  guestAccessEnabled: boolean("guest_access_enabled").notNull().default(true),
+  maxProjectsPerWorkspace: integer("max_projects_per_workspace").notNull().default(10),
+  maxRunsPer10Min: integer("max_runs_per_10min").notNull().default(15),
+  announcementBanner: text("announcement_banner"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const activityLogs = pgTable("activity_logs", {
+  id: text("id").primaryKey(),
+  actorHash: text("actor_hash").notNull(),
+  actorKind: text("actor_kind").notNull(),
+  eventType: text("event_type").notNull(),
+  status: text("status").notNull().default("ok"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("activity_logs_created_idx").on(t.createdAt),
+  index("activity_logs_actor_idx").on(t.actorHash),
+  index("activity_logs_event_idx").on(t.eventType),
+]);
+
+export const suspendedActors = pgTable("suspended_actors", {
+  actorHash: text("actor_hash").primaryKey(),
+  reason: text("reason").notNull().default("Suspended by administrator"),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }).notNull().defaultNow(),
+});

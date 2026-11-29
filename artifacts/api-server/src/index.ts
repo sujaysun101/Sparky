@@ -1,5 +1,48 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { query } from "./lib/store";
+
+async function ensureAdminTables() {
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS site_settings (
+        id text PRIMARY KEY,
+        maintenance_mode boolean NOT NULL DEFAULT false,
+        ai_enabled boolean NOT NULL DEFAULT true,
+        guest_access_enabled boolean NOT NULL DEFAULT true,
+        max_projects_per_workspace integer NOT NULL DEFAULT 10,
+        max_runs_per_10min integer NOT NULL DEFAULT 15,
+        announcement_banner text,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      INSERT INTO site_settings (id) VALUES ('global') ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id text PRIMARY KEY,
+        actor_hash text NOT NULL,
+        actor_kind text NOT NULL,
+        event_type text NOT NULL,
+        status text NOT NULL DEFAULT 'ok',
+        metadata jsonb,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS activity_logs_created_idx ON activity_logs (created_at);
+      CREATE INDEX IF NOT EXISTS activity_logs_actor_idx ON activity_logs (actor_hash);
+      CREATE INDEX IF NOT EXISTS activity_logs_event_idx ON activity_logs (event_type);
+
+      CREATE TABLE IF NOT EXISTS suspended_actors (
+        actor_hash text PRIMARY KEY,
+        reason text NOT NULL DEFAULT 'Suspended by administrator',
+        suspended_at timestamptz NOT NULL DEFAULT now()
+      );
+    `);
+    logger.info("Admin and telemetry tables verified");
+  } catch (err) {
+    logger.warn({ err }, "Failed to auto-verify admin tables on startup");
+  }
+}
+
+void ensureAdminTables();
 
 const rawPort = process.env["PORT"];
 

@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { getAuth } from "@clerk/express";
 import { query, transaction, uid, HttpError, ensurePersonalWorkspace, type ProjectOwner } from "../lib/store";
+import { getSiteControls, isActorSuspended } from "../lib/site-controls";
+import { checkIsAdmin } from "./admin";
 
 declare global {
   namespace Express { interface Request { owner: ProjectOwner } }
@@ -27,8 +29,16 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       if (bucket.count > 300) throw new HttpError(429, "Too many requests. Please wait a minute.");
     } else buckets.set(ip, { count: 1, reset: now + 60000 });
     const userId = getAuth(req).userId;
+    const isAdmin = await checkIsAdmin(userId);
+    const controls = await getSiteControls();
+    if (controls.maintenanceMode && !isAdmin && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      throw new HttpError(503, "Sparky is temporarily in maintenance mode. Please try again shortly.");
+    }
     let token: unknown = req.cookies?.sparky_guest;
     if (userId) {
+      if (!isAdmin && await isActorSuspended("user", userId)) {
+        throw new HttpError(403, "This account has been suspended by an administrator.");
+      }
       const personalWorkspaceId = await transaction(async c => {
         await c.query("INSERT INTO app_users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [userId]);
         const personalId = await ensurePersonalWorkspace(c, userId);
@@ -52,6 +62,9 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       const hash = createHash("sha256").update(token).digest("hex");
       const row = (await query("SELECT id FROM guest_sessions WHERE token_hash=$1 AND expires_at>now()", [hash])).rows[0];
       if (row) {
+        if (await isActorSuspended("guest", row.id)) {
+          throw new HttpError(403, "This session has been suspended by an administrator.");
+        }
         req.owner = { kind: "guest", id: row.id };
         next();
         return;

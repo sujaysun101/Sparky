@@ -1,6 +1,8 @@
 import { generateJsonWithUsage, guidanceSchema, ProviderFailure } from "./ai";
 import { query, transaction, uid } from "./store";
 import { logger } from "./logger";
+import { decryptText, encryptJson, encryptText } from "./crypto";
+import { recordActivity } from "./site-controls";
 
 export const workerId = uid();
 const active = new Set<string>();
@@ -33,12 +35,23 @@ async function processRun(runId: string, simulate: boolean) {
   try {
     const run = (await query("SELECT * FROM runs WHERE id=$1", [runId])).rows[0];
     attempt = run.attempt;
+    const plainQuestion = decryptText(run.question);
+    const plainCode = decryptText(run.code);
     stepId = await event(runId, "database", "running", "Loading only this learner's project, selected task and conversation.", attempt, {
       received: { runId, projectId: run.project_id, taskId: run.task_id ?? null },
     });
-    const project = (await query("SELECT title,idea,language,level FROM projects WHERE id=$1", [run.project_id])).rows[0];
+    const projectRow = (await query("SELECT title,idea,language,level,guest_id,created_by,user_id FROM projects WHERE id=$1", [run.project_id])).rows[0];
+    const project = projectRow ? {
+      title: decryptText(projectRow.title),
+      idea: decryptText(projectRow.idea),
+      language: projectRow.language,
+      level: projectRow.level,
+    } : null;
+    const actorKind = projectRow?.guest_id ? "guest" : "user";
+    const actorRawId = projectRow?.guest_id ?? projectRow?.created_by ?? projectRow?.user_id ?? run.project_id;
     const task = run.task_id ? (await query("SELECT t.title,t.description,t.concepts FROM tasks t JOIN milestones m ON t.milestone_id=m.id WHERE t.id=$1 AND m.project_id=$2", [run.task_id, run.project_id])).rows[0] : null;
-    const history = (await query("SELECT role,content FROM tutor_messages WHERE project_id=$1 AND run_id<>$2 ORDER BY created_at DESC LIMIT 8", [run.project_id, runId])).rows.reverse();
+    const historyRows = (await query("SELECT role,content FROM tutor_messages WHERE project_id=$1 AND run_id<>$2 ORDER BY created_at DESC LIMIT 8", [run.project_id, runId])).rows.reverse();
+    const history = historyRows.map(h => ({ role: h.role, content: decryptText(h.content) }));
     await finish(stepId, "completed", "Learner message is safely stored. Project context and recent conversation loaded.", {
       received: { runId, projectId: run.project_id, taskId: run.task_id ?? null },
       sent: { projectTitle: project?.title, language: project?.language, level: project?.level, taskTitle: task?.title ?? null, historyMessages: history.length },
@@ -46,7 +59,7 @@ async function processRun(runId: string, simulate: boolean) {
     let output: unknown;
     let aiUsage: { model: string; inputTokens: number; outputTokens: number; totalTokens: number; costUsd: number } | undefined;
     for (let providerAttempt = 0; providerAttempt < 3; providerAttempt++) {
-      const aiInputSummary = { mode: run.mode, language: project?.language, level: project?.level, question: run.question, codeChars: (run.code ?? "").length, historyMessages: history.length };
+      const aiInputSummary = { mode: run.mode, language: project?.language, level: project?.level, question: plainQuestion, codeChars: plainCode.length, historyMessages: history.length };
       stepId = await event(runId, "ai", "running", simulate ? "Controlled demo: intentionally failing the AI step before any external request." : "Requesting contextual guidance from Gemini.", attempt, {
         received: aiInputSummary,
       });
@@ -60,7 +73,7 @@ async function processRun(runId: string, simulate: boolean) {
           Never claim to have run code. Mention relevant safety considerations. Return JSON with fields explanation:string,
           nextStep:string, codeExample?:string (only if mode solution), concepts:string[], commonMistakes:string[],
           nextTopicsToLearn:string[], encouragement:string. Keep the explanation focused and the guidance friendly.`,
-          { project, task, history, question: run.question, code: run.code, mode: run.mode },
+          { project, task, history, question: plainQuestion, code: plainCode, mode: run.mode },
         );
         output = result.data;
         aiUsage = result.usage;
@@ -92,12 +105,24 @@ async function processRun(runId: string, simulate: boolean) {
     if (run.mode !== "solution") delete guidance.codeExample;
     await transaction(async c => {
       await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content,guidance) VALUES ($1,$2,$3,'assistant',$4,$5) ON CONFLICT (run_id,role) DO NOTHING",
-        [uid(), run.project_id, runId, guidance.explanation, JSON.stringify(guidance)]);
+        [uid(), run.project_id, runId, encryptText(guidance.explanation), JSON.stringify(encryptJson(guidance))]);
       await c.query("UPDATE run_events SET status='completed',ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM(clock_timestamp()-started_at))*1000)::integer,summary='Response schema validated and one assistant message committed to PostgreSQL.',details=$2 WHERE id=$1", [stepId, JSON.stringify({
         received: { keys: Object.keys(guidance), mode: run.mode },
         sent: { savedRole: "assistant", concepts: guidance.concepts, hasCodeExample: Boolean(guidance.codeExample) },
       })]);
       await c.query("UPDATE runs SET status='completed',error=NULL,updated_at=now() WHERE id=$1", [runId]);
+    });
+    await recordActivity({
+      actorKind,
+      actorRawId,
+      eventType: "run.completed",
+      status: "ok",
+      metadata: {
+        mode: run.mode,
+        language: project?.language ?? null,
+        totalTokens: aiUsage?.totalTokens ?? 0,
+        costUsd: aiUsage?.costUsd ?? 0,
+      },
     });
   } catch (err) {
     const message = err instanceof ProviderFailure ? err.message : "The request could not be saved. Your original message and code are retained. Retry this run.";
@@ -109,6 +134,13 @@ async function processRun(runId: string, simulate: boolean) {
     } catch {
       logger.error({ runId, category: "database_unavailable" }, "Unable to persist terminal run state; stale-run recovery will mark it interrupted");
     }
+    await recordActivity({
+      actorKind: "system",
+      actorRawId: runId,
+      eventType: "run.failed",
+      status: "error",
+      metadata: { attempt, category: err instanceof ProviderFailure ? "provider_failure" : "save_failure" },
+    });
     logger.warn({ runId, attempt, category: err instanceof ProviderFailure ? "provider_failure" : "save_failure" }, "Tutor run failed");
   }
 }

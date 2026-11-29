@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { query, uid } from "../lib/store";
 import { logger } from "../lib/logger";
+import { encryptText } from "../lib/crypto";
+import { recordActivity } from "../lib/site-controls";
 
 const router: IRouter = Router();
 
@@ -26,8 +28,14 @@ router.post("/feedback", async (req, res, next) => {
 
     await query(
       "INSERT INTO feedback (id, name, email, message) VALUES ($1, $2, $3, $4)",
-      [id, name || null, email, message],
+      [id, name ? encryptText(name) : null, encryptText(email), encryptText(message)],
     );
+    await recordActivity({
+      actorKind: "guest",
+      actorRawId: id,
+      eventType: "feedback.submitted",
+      status: "ok",
+    });
 
     let emailSent = false;
     const resendKey = process.env.RESEND_API_KEY;

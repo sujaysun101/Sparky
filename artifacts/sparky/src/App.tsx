@@ -6,8 +6,10 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { SettingsProvider } from '@/lib/settings';
 import NotFound from '@/pages/not-found';
 import Home, { Logo } from '@/pages/home';
+import WorkspaceDashboard from '@/pages/dashboard';
 import WorkspacePage from '@/pages/workspace';
 import InvitePage from '@/pages/invite';
+import AdminPage from '@/pages/admin';
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
@@ -97,9 +99,15 @@ function Router() {
   if (path === '/') {
     routeKey = 'home';
     page = <HomeRedirect />;
+  } else if (path === '/workspace') {
+    routeKey = 'workspace';
+    page = <WorkspaceHubRoute />;
   } else if (path === '/user-portal') {
     routeKey = 'user-portal';
-    page = <UserPortal />;
+    page = <Redirect to="/workspace" />;
+  } else if (path === '/admin') {
+    routeKey = 'admin';
+    page = <AdminPage />;
   } else if (/^\/sign-in(?:\/|$)/.test(path)) {
     routeKey = 'sign-in';
     page = <SignInPage />;
@@ -138,16 +146,16 @@ function HomeRedirect() {
   if (!isSignedIn) return <Home />;
   const invitePath = consumePendingInvite();
   if (invitePath) return <Redirect to={invitePath} />;
-  return <Redirect to="/user-portal" />;
+  return <Redirect to="/workspace" />;
 }
 
-function UserPortal() {
+function WorkspaceHubRoute() {
   const { isLoaded, isSignedIn } = useUser();
   if (!isLoaded) return <main className="grid min-h-[100dvh] place-items-center bg-background"><span className="text-sm text-muted-foreground">Loading…</span></main>;
   if (!isSignedIn) return <Redirect to="/" />;
   const invitePath = consumePendingInvite();
   if (invitePath) return <Redirect to={invitePath} />;
-  return <Home accountMode />;
+  return <WorkspaceDashboard />;
 }
 
 function consumePendingInvite(): string | null {
@@ -174,7 +182,7 @@ function SignInPage() {
           </section>
           <div className="space-y-3">
             <div className="surface-shadow w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-border/80 bg-card p-3 sm:p-5">
-              <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+              <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} fallbackRedirectUrl={`${basePath}/workspace`} />
             </div>
             <p className="text-center text-xs text-muted-foreground">
               Having trouble with Google Sign-In in an embedded browser? Use Email + Password above, or{" "}
@@ -208,7 +216,7 @@ function SignUpPage() {
           </section>
           <div className="space-y-3">
             <div className="surface-shadow w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-border/80 bg-card p-3 sm:p-5">
-              <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+              <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} fallbackRedirectUrl={`${basePath}/workspace`} />
             </div>
             <p className="text-center text-xs text-muted-foreground">
               Having trouble with Google Sign-In in an embedded browser? Use Email + Password above, or{" "}

@@ -1,6 +1,7 @@
 import { pool, type PoolClient } from "@workspace/db";
 import { GetWorkspaceResponse, GetRunResponse, ListProjectsResponse } from "@workspace/api-zod";
 import { randomUUID } from "node:crypto";
+import { decryptJson, decryptText } from "./crypto";
 
 export const uid = () => randomUUID();
 export const query = pool.query.bind(pool);
@@ -119,7 +120,7 @@ export async function projectList(owner: ProjectOwner) {
     FROM projects p LEFT JOIN workspaces w ON w.id=p.workspace_id
     WHERE ${access} ORDER BY p.created_at DESC`, [owner.id]);
   return ListProjectsResponse.parse(rows.map(p => ({
-    id: p.id, title: p.title, idea: p.idea, language: p.language, level: p.level, createdAt: p.created_at.toISOString(),
+    id: p.id, title: decryptText(p.title), idea: decryptText(p.idea), language: p.language, level: p.level, createdAt: p.created_at.toISOString(),
     planSource: p.plan_source, totalTasks: p.total_tasks, completedTasks: p.completed_tasks,
     workspaceId: p.workspace_id ?? null,
     workspaceName: p.workspace_name ?? (p.user_id ? "Personal workspace" : null),
@@ -140,8 +141,11 @@ export async function workspace(projectId: string, owner: ProjectOwner) {
     milestones: ms.map(m => ({ id: m.id, title: m.title, tasks: ts.filter(t => t.milestone_id === m.id).map(t => ({
       id: t.id, title: t.title, description: t.description, completed: t.completed, concepts: t.concepts,
     })) })),
-    draft: { code: draft.code, question: draft.question, updatedAt: draft.updated_at.toISOString() },
-    messages: messages.map(m => ({ id: m.id, role: m.role, content: m.content, createdAt: m.created_at.toISOString(), runId: m.run_id, ...(m.guidance ? { guidance: m.guidance } : {}) })),
+    draft: { code: decryptText(draft.code), question: decryptText(draft.question), updatedAt: draft.updated_at.toISOString() },
+    messages: messages.map(m => {
+      const guidance = m.guidance ? decryptJson(m.guidance) : null;
+      return { id: m.id, role: m.role, content: decryptText(m.content), createdAt: m.created_at.toISOString(), runId: m.run_id, ...(guidance ? { guidance } : {}) };
+    }),
     runs: await Promise.all(runs.map(r => runView(r.id))),
   });
 }
