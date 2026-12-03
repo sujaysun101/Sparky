@@ -328,6 +328,7 @@ export const RunInputMode = {
   hint: 'hint',
   explain: 'explain',
   solution: 'solution',
+  generate: 'generate',
 } as const;
 
 export interface RunInput {

@@ -4,6 +4,7 @@ import { logger } from "./logger";
 import { decryptText, encryptJson, encryptText } from "./crypto";
 import { recordActivity } from "./site-controls";
 import { buildTutorContext } from "./file-map";
+import { enforceGuidanceCaps, isAssistMode } from "./assist-policy";
 
 export const workerId = uid();
 const active = new Set<string>();
@@ -80,8 +81,9 @@ async function processRun(runId: string, simulate: boolean) {
           Mode hint: give one concise Socratic hint, a useful next step, and NO complete solution or complete code.
           Mode explain: explain simply using the learner's project, and NO complete solution.
           Mode solution: the learner explicitly requests a solution; you may provide a complete solution with explanation.
+          Mode generate: the learner has written their own attempt and wants a small piece of code. Return at most 15 lines or one function in codeExample, plus one line in explanation saying what it does and why. Never write a whole file.
           Never claim to have run code. Mention relevant safety considerations. Return JSON with fields explanation:string,
-          nextStep:string, codeExample?:string (only if mode solution), concepts:string[], commonMistakes:string[],
+          nextStep:string, codeExample?:string (only if mode solution or generate), concepts:string[], commonMistakes:string[],
           nextTopicsToLearn:string[], encouragement:string. Keep the explanation focused and the guidance friendly.`,
           { project, task, history, question: plainQuestion, code: plainCode, mode: run.mode, openPath: tutorContext.openFilePath, fileMap: tutorContext.fileMap, directImports: tutorContext.directImports, contextNote: tutorContext.note, omittedFiles: tutorContext.omittedFiles },
         );
@@ -110,14 +112,14 @@ async function processRun(runId: string, simulate: boolean) {
     });
     const parsed = guidanceSchema.safeParse(output);
     if (!parsed.success) throw new ProviderFailure("The AI response did not match the required format. Nothing was displayed as valid guidance. Retry this run.");
-    const guidance = parsed.data;
-    // Even a provider instruction failure must not reveal full code in guided modes.
-    if (run.mode !== "solution") delete guidance.codeExample;
+    // Server-side post-check. The model is never trusted to respect caps.
+    const policy = enforceGuidanceCaps(parsed.data, isAssistMode(run.mode) ? run.mode : "hint");
+    const guidance = policy.guidance;
     await transaction(async c => {
       await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content,guidance) VALUES ($1,$2,$3,'assistant',$4,$5) ON CONFLICT (run_id,role) DO NOTHING",
         [uid(), run.project_id, runId, encryptText(guidance.explanation), JSON.stringify(encryptJson(guidance))]);
       await c.query("UPDATE run_events SET status='completed',ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM(clock_timestamp()-started_at))*1000)::integer,summary='Response schema validated and one assistant message committed to PostgreSQL.',details=$2 WHERE id=$1", [stepId, JSON.stringify({
-        received: { keys: Object.keys(guidance), mode: run.mode },
+        received: { keys: Object.keys(guidance), mode: run.mode, policyViolations: policy.violations },
         sent: { savedRole: "assistant", concepts: guidance.concepts, hasCodeExample: Boolean(guidance.codeExample) },
       })]);
       await c.query("UPDATE runs SET status='completed',error=NULL,updated_at=now() WHERE id=$1", [runId]);

@@ -25,7 +25,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 ## Where things live
 
 - Frontend: `artifacts/sparky/src`
-- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/ai.ts`, `lib/store.ts`
+- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/assist-policy.ts`, `lib/concepts.ts`, `lib/ai.ts`, `lib/store.ts`
 - Database: `lib/db/src/schema/sparky.ts`; migrations in `lib/db/drizzle`
 - Contract: `lib/api-spec/openapi.yaml`
 - Complete setup, demo script, security, and verification limitations: `README.md`
@@ -37,10 +37,13 @@ Sparky helps learners build projects with AI while understanding the coding and 
 - Keep the sample plan explicitly curated and all real tutoring provider-backed. **Why:** challenge evidence must never confuse prerecorded guidance with live AI.
 - Record browser receipt and display acknowledgement as server-observed boundaries, not invented browser/network timings. **Why:** the challenge requires truthful measured events.
 - Preserve run inputs on failure and retry the same run. **Why:** learner work and message/result identity must survive interruption.
+- Enforce guardrails server-side, never in the client. **Why:** client limits are decoration; the proxy is the only trusted boundary.
+- Gate solution and generation behind a server-verified attempt, and post-check provider output for caps. **Why:** asking the model nicely is not a guarantee.
+- Give concepts a stable slug identity before mastery, debt, or courses reference them. **Why:** free-text concept names cannot be joined or tracked across projects.
 
 ## Product
 
-Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, a Monaco file tree with tabs and per-file autosave, hint/explanation/solution tutoring with a deterministic project file map, and live persisted request tracing with safe failure controls. “Collaborative” means learner + AI, not multiplayer.
+Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, a Monaco file tree with tabs and per-file autosave, hint/explain/generate/solution tutoring with a deterministic project file map, an attempt gate for solution and generation, server-side output caps, and live persisted request tracing with safe failure controls. “Collaborative” means learner + AI, not multiplayer.
 
 ## User preferences
 
@@ -54,6 +57,7 @@ Project onboarding, expense-tracker sample, AI-generated custom plans, task conc
 - Managed Anthropic is provisioned. Live server acceptance checks pass, including custom plans and real tutoring after simulated failure; browser-interactive checks remain outstanding.
 - Replit AI Integrations for Anthropic bills usage to Replit credits, without a personal API key.
 - Migrations apply to development through Drizzle and to managed production through Publish; never add startup DDL.
+- The concept, assist-ledger, and assisted-debt tables require `pnpm --filter @workspace/db run push` before they exist in a database. Concept linking is best-effort so project creation still works before the push. Credit debits are not wired yet; only the attempt gate and output caps enforce today.
 - Production configuration belongs to each artifact; do not create replacement workflows.
 
 ## Pointers

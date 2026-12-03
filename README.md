@@ -79,11 +79,15 @@ Schema: `lib/db/src/schema/sparky.ts`
 | `projects` | Guest-owned idea, title, language, level, plan source |
 | `milestones` | Ordered project milestones |
 | `tasks` | Ordered tasks, completion, concept names and relevance |
+| `concepts` | Stable concept identity: slug and display name, shared across projects |
+| `task_concepts` | Join from a task to its concepts, replacing free-text-only matching |
 | `drafts` | Legacy single code/question draft, kept in sync for recovery and older projects |
 | `project_files` | Per-workspace files: path, language, content, unique `(project_id, path)` |
 | `tutor_messages` | User/assistant messages and validated guidance |
 | `runs` | Input snapshot, open file path, idempotency hash/key, status, attempt, demo provenance |
 | `run_events` | Timestamped step records and safe summaries |
+| `assist_ledger` | Append-only assist accounting: scope, run, attempt, action, credits |
+| `assisted_debt` | Review debt created by solution reveals and stuck-mode unlocks |
 
 The browser receives a 256-bit random `sparky_guest` cookie. It is HttpOnly, SameSite=Lax, Secure on HTTPS, scoped to `/`, and expires in 30 days. Only the token hash is stored. Every project, task, draft, run, retry, display acknowledgement, and event-stream endpoint verifies ownership against the server-derived guest.
 
@@ -176,7 +180,8 @@ A persisted running request older than three minutes is marked interrupted when 
 - Public demo: 10 projects per guest; 15 tutor sends per 10 minutes per guest; two active runs per guest; 300 API requests per minute per IP/process.
 - Cross-site mutations are rejected using origin/fetch-site checks. The API does not enable cross-origin credential access.
 - Prompts, submitted code, credentials, and cookies are excluded from trace summaries and application error logs. Input code/messages are private persisted application data, not public trace output.
-- Hint and explain responses omit the dedicated code-example field; the provider is instructed not to provide full solutions except in solution mode. A semantic guarantee about arbitrary natural-language AI output is not possible; all guidance is labeled as needing verification.
+- Hint and explain responses omit the dedicated code-example field. Solution and generate are the only modes allowed to return code. Explain output is post-checked: fenced blocks longer than 5 lines are truncated server-side, and generated code is capped at 15 lines or one function. A semantic guarantee about arbitrary natural-language AI output is not possible; all guidance is labeled as needing verification.
+- Solution and generation require a server-verified attempt: at least 12 non-whitespace characters of learner code beyond the comment-stripped starter scaffold. Hints and explanations are never gated.
 
 ## Tests and verification
 
@@ -208,6 +213,7 @@ Recorded checks:
 - Browser-interactive workspace/autosave/diagram behavior has **not** been end-to-end tested. The API checks and frontend state review do not substitute for that.
 - Live custom-plan generation, successful real tutoring after a controlled simulated failure, same-run recovery without duplicate messages, and duplicate-safe display acknowledgement passed.
 - Browser-based tutoring interactions, a real external provider outage, malformed provider response handling against a live provider, and pedagogical quality across varied projects remain unverified. The automated display acknowledgement checks the endpoint, not actual browser paint.
+- 16 guardrail policy unit tests (attempt gate, credits, output caps, reliance tiers) and 4 concept-key tests pass. Typecheck passes. The new attempt gate and caps have not been exercised against a live database or browser.
 
 Tests use independent guest sessions and communicate through the shared proxy at `http://localhost:80/api`. Their projects do not appear in another visitor's session.
 
@@ -246,6 +252,7 @@ No production URL is claimed here because the app has not been published.
 - IP limiting is process-local; guest run limits use PostgreSQL. Distributed global abuse protection and account-level quotas would be needed for a larger public launch.
 - Draft recovery handles one open file at a time plus open tabs; simultaneous multi-user editing is not supported.
 - No arbitrary code execution, multiplayer editing, payments, full LMS, or production analytics.
+- The assist ledger and assisted-debt tables exist, but credit debits are not wired into the run route yet. Guardrails currently enforce the attempt gate and output caps. Budget enforcement, provenance, friction tiers, courses, and the code sandbox are not built.
 - The initial sample is one expense-tracker plan. Other projects need live AI.
 
 ## Main files
@@ -254,6 +261,8 @@ No production URL is claimed here because the app has not been published.
 - `artifacts/api-server/src/routes/projects.ts`: validated project/run and project-file endpoints.
 - `artifacts/api-server/src/lib/run-engine.ts`: actual tutor lifecycle and bounded retries.
 - `artifacts/api-server/src/lib/file-map.ts`: deterministic file map, import resolution, starter files, and tutor context limits.
+- `artifacts/api-server/src/lib/assist-policy.ts`: deterministic credits, attempt gate, output caps, and reliance tiers.
+- `artifacts/api-server/src/lib/concepts.ts`: stable concept slugs.
 - `artifacts/api-server/src/lib/ai.ts`: Anthropic calls and output schemas.
 - `artifacts/api-server/src/lib/store.ts`: transactions, ownership, persisted views, interrupted-run recovery.
 - `lib/api-spec/openapi.yaml`: API source of truth; regenerate clients after changes.

@@ -589,7 +589,7 @@ export const startRunBodyIdempotencyKeyMax = 100;
 export const StartRunBody = zod.object({
   "question": zod.string().min(1).max(startRunBodyQuestionMax),
   "code": zod.string().max(startRunBodyCodeMax),
-  "mode": zod.enum(['hint', 'explain', 'solution']),
+  "mode": zod.enum(['hint', 'explain', 'solution', 'generate']),
   "taskId": zod.string().optional(),
   "openPath": zod.string().max(startRunBodyOpenPathMax).optional(),
   "idempotencyKey": zod.string().min(startRunBodyIdempotencyKeyMin).max(startRunBodyIdempotencyKeyMax),

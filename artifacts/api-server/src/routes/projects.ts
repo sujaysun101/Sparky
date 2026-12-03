@@ -15,6 +15,9 @@ import {
   MAX_FILE_BYTES,
   MAX_PROJECT_BYTES,
 } from "../lib/file-map";
+import { conceptSlug, normalizeConceptName } from "../lib/concepts";
+import { hasMeaningfulAttempt } from "../lib/assist-policy";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 router.use(guest);
@@ -92,6 +95,7 @@ router.post("/projects", async (req, res): Promise<void> => {
     }
   }
   const projectId = uid();
+  const taskIds = plan.milestones.map(m => m.tasks.map(() => uid()));
   await transaction(async c => {
     const rawIdea = input.sample ? "Build a simple expense tracker." : input.idea;
     await c.query("INSERT INTO projects (id,guest_id,user_id,workspace_id,created_by,title,idea,language,level,plan_source) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9)",
@@ -103,7 +107,7 @@ router.post("/projects", async (req, res): Promise<void> => {
       for (let ti = 0; ti < m.tasks.length; ti++) {
         const t = m.tasks[ti]!;
         await c.query("INSERT INTO tasks (id,milestone_id,title,description,concepts,position) VALUES ($1,$2,$3,$4,$5,$6)",
-          [uid(), mid, t.title, t.description, JSON.stringify(t.concepts), ti]);
+          [taskIds[mi]![ti]!, mid, t.title, t.description, JSON.stringify(t.concepts), ti]);
       }
     }
     const starter = starterFile(input.language);
@@ -112,6 +116,30 @@ router.post("/projects", async (req, res): Promise<void> => {
     await c.query("INSERT INTO project_files (id,project_id,path,language,content) VALUES ($1,$2,$3,$4,$5)",
       [uid(), projectId, starter.path, languageFromPath(starter.path), encryptText(seedCode)]);
   });
+  // Concept links are a best-effort sidecar. A project must still be creatable
+  // on a database where the concept tables have not been pushed yet.
+  try {
+    await transaction(async c => {
+      for (let mi = 0; mi < plan.milestones.length; mi++) {
+        const m = plan.milestones[mi]!;
+        for (let ti = 0; ti < m.tasks.length; ti++) {
+          const taskId = taskIds[mi]![ti]!;
+          for (const concept of m.tasks[ti]!.concepts) {
+            const name = normalizeConceptName(concept.name);
+            if (!name) continue;
+            const row = (await c.query(
+              "INSERT INTO concepts (id,slug,name) VALUES ($1,$2,$3) ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+              [uid(), conceptSlug(name), name],
+            )).rows[0];
+            if (!row) continue;
+            await c.query("INSERT INTO task_concepts (task_id,concept_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [taskId, row.id]);
+          }
+        }
+      }
+    });
+  } catch (err) {
+    logger.warn({ err, projectId }, "Concept graph tables are unavailable; project created without concept links");
+  }
   await recordActivity({
     actorKind: req.owner.kind,
     actorRawId: req.owner.id,
@@ -273,6 +301,20 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
   if (input.openPath) {
     try { openPath = normalizeProjectPath(input.openPath); }
     catch (err) { throw new HttpError(400, err instanceof Error ? err.message : "Invalid open file path."); }
+  }
+  // Solution and generation are earned: the editor must contain a real attempt
+  // beyond the starter scaffold. Hints and explanations stay ungated.
+  if (input.mode === "solution" || input.mode === "generate") {
+    const starter = starterFile(project.language);
+    // Only treat the scaffold as the baseline when it is still present. A
+    // learner who deleted it and typed their own code already made an attempt.
+    const baseline = input.code.includes(starter.content) ? starter.content : "";
+    const gate = hasMeaningfulAttempt(
+      input.code,
+      baseline,
+      input.mode === "solution" ? "the full solution" : "generated code",
+    );
+    if (!gate.ok) throw new HttpError(403, gate.message);
   }
   const hash = createHash("sha256").update(JSON.stringify({ question: input.question, code: input.code, mode: input.mode, taskId: input.taskId ?? null, openPath, simulateFailure: input.simulateFailure ?? false })).digest("hex");
   const validated = new Date();

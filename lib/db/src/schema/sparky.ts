@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, integer, boolean, jsonb, uniqueIndex, index, check } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, boolean, jsonb, uniqueIndex, index, check, primaryKey } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { appUsers, workspaces } from "./workspaces";
 
@@ -41,6 +41,23 @@ export const tasks = pgTable("tasks", {
   completed: boolean("completed").notNull().default(false),
   position: integer("position").notNull(),
 });
+// Stable concept identity. Tasks still carry free-text concepts for backward
+// compatibility; mastery, debt and course nodes join through this table.
+export const concepts = pgTable("concepts", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("concepts_slug_length_check", sql`char_length(${t.slug}) BETWEEN 1 AND 80`),
+]);
+export const taskConcepts = pgTable("task_concepts", {
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  conceptId: text("concept_id").notNull().references(() => concepts.id, { onDelete: "cascade" }),
+}, t => [
+  primaryKey({ columns: [t.taskId, t.conceptId] }),
+  index("task_concepts_concept_idx").on(t.conceptId),
+]);
 export const drafts = pgTable("drafts", {
   projectId: text("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
   code: text("code").notNull().default(""),
@@ -77,7 +94,10 @@ export const runs = pgTable("runs", {
   workerId: text("worker_id").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, t => [uniqueIndex("runs_idempotency_idx").on(t.projectId, t.idempotencyKey)]);
+}, t => [
+  uniqueIndex("runs_idempotency_idx").on(t.projectId, t.idempotencyKey),
+  check("runs_mode_check", sql`${t.mode} IN ('hint', 'explain', 'solution', 'generate')`),
+]);
 export const tutorMessages = pgTable("tutor_messages", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
@@ -100,6 +120,43 @@ export const runEvents = pgTable("run_events", {
   attempt: integer("attempt").notNull(),
   details: jsonb("details"),
 }, t => [index("events_run_idx").on(t.runId)]);
+
+// Append-only assist accounting. A run-bound action is unique per attempt so a
+// retried request cannot double-charge. Balance is derived, never asserted.
+export const assistLedger = pgTable("assist_ledger", {
+  id: text("id").primaryKey(),
+  scopeKind: text("scope_kind").notNull(),
+  scopeId: text("scope_id").notNull(),
+  runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+  attempt: integer("attempt").notNull().default(1),
+  action: text("action").notNull(),
+  credits: integer("credits").notNull(),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("assist_ledger_scope_check", sql`${t.scopeKind} IN ('guest', 'user')`),
+  check("assist_ledger_action_check", sql`${t.action} IN ('hint', 'explain', 'solution', 'generate', 'hint_free', 'earn', 'refund', 'grant')`),
+  index("assist_ledger_scope_day_idx").on(t.scopeKind, t.scopeId, t.createdAt),
+  uniqueIndex("assist_ledger_event_idx").on(t.scopeKind, t.scopeId, t.runId, t.attempt, t.action).where(sql`${t.runId} IS NOT NULL`),
+]);
+
+// Review debt created by a solution reveal or a stuck-mode worked example.
+// Debt is cleared only by an unassisted pass on the same concept.
+export const assistedDebt = pgTable("assisted_debt", {
+  id: text("id").primaryKey(),
+  scopeKind: text("scope_kind").notNull(),
+  scopeId: text("scope_id").notNull(),
+  projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+  conceptId: text("concept_id").references(() => concepts.id, { onDelete: "set null" }),
+  runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("assisted_debt_scope_check", sql`${t.scopeKind} IN ('guest', 'user')`),
+  index("assisted_debt_scope_idx").on(t.scopeKind, t.scopeId, t.createdAt),
+  index("assisted_debt_concept_idx").on(t.conceptId),
+]);
 
 export const feedback = pgTable("feedback", {
   id: text("id").primaryKey(),

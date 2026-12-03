@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, Guidance, RunInputMode } from "@workspace/api-client-react";
-import { Send, Lightbulb, BookOpen, KeyRound, ShieldAlert, AlertTriangle, RotateCw, MessageSquare, CornerDownLeft, Replace, ChevronDown, Check } from "lucide-react";
+import { Send, Lightbulb, BookOpen, KeyRound, ShieldAlert, AlertTriangle, RotateCw, MessageSquare, CornerDownLeft, Replace, ChevronDown, Check, Wand2 } from "lucide-react";
 
 const MODES: { id: RunInputMode; label: string; icon: typeof Send; desc: string }[] = [
   { id: "hint", label: "Hint", icon: Lightbulb, desc: "A nudge, no answer" },
   { id: "explain", label: "Explain", icon: BookOpen, desc: "The idea behind it" },
+  { id: "generate", label: "Generate", icon: Wand2, desc: "A small snippet, max 15 lines" },
   { id: "solution", label: "Solution", icon: KeyRound, desc: "Full worked code" },
 ];
 
@@ -207,6 +208,7 @@ export function TutorPanel({
         onSubmit={(e) => { e.preventDefault(); onSend(); }}
       >
         {mode === "solution" && <p className="mb-2 text-[11px] text-primary">You asked for the full solution. Try reading it line by line before copying.</p>}
+        {mode === "generate" && <p className="mb-2 text-[11px] text-primary">Generation adds at most 15 lines and unlocks only after your own attempt.</p>}
         <div className="rounded-xl border border-input bg-card shadow-sm focus-within:ring-2 focus-within:ring-ring">
           <label htmlFor="question" className="sr-only">Your question</label>
           <textarea

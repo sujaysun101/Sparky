@@ -534,7 +534,7 @@ components:
       properties:
         question: {type: string, minLength: 1, maxLength: 4000}
         code: {type: string, maxLength: 30000}
-        mode: {type: string, enum: [hint, explain, solution]}
+        mode: {type: string, enum: [hint, explain, solution, generate]}
         taskId: {type: string}
         openPath: {type: string, maxLength: 240}
         idempotencyKey: {type: string, minLength: 8, maxLength: 100}
