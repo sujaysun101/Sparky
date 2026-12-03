@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { CreateProjectBody, SaveDraftBody, SaveDraftResponse, UpdateTaskBody, UpdateTaskResponse, StartRunBody, MoveProjectToWorkspaceBody } from "@workspace/api-zod";
+import { CreateProjectBody, SaveDraftBody, SaveDraftResponse, UpdateTaskBody, UpdateTaskResponse, StartRunBody, MoveProjectToWorkspaceBody, ListProjectFilesResponse, CreateProjectFileBody, CreateProjectFileResponse, GetProjectFileResponse, UpdateProjectFileBody, UpdateProjectFileResponse } from "@workspace/api-zod";
 import { createHash } from "node:crypto";
 import { guest } from "../middlewares/guest";
 import { query, uid, transaction, ownedProject, ownedRun, runView, workspace, projectList, recoverInterrupted, HttpError } from "../lib/store";
@@ -7,6 +7,14 @@ import { curatedPlan, generateJson, planSchema, ProviderFailure } from "../lib/a
 import { launchRun, workerId } from "../lib/run-engine";
 import { decryptText, encryptText } from "../lib/crypto";
 import { getSiteControls, recordActivity } from "../lib/site-controls";
+import {
+  languageFromPath,
+  normalizeProjectPath,
+  starterFile,
+  MAX_FILES_PER_PROJECT,
+  MAX_FILE_BYTES,
+  MAX_PROJECT_BYTES,
+} from "../lib/file-map";
 
 const router: IRouter = Router();
 router.use(guest);
@@ -19,6 +27,13 @@ function validate<T>(schema: { safeParse: (data: unknown) => { success: true; da
   if (!result.success) throw new HttpError(400, "Please check the request fields and size limits.");
   return result.data;
 }
+const fileMeta = (f: { id: string; path: string; language: string; content: string; updated_at: Date }) => ({
+  id: f.id,
+  path: f.path,
+  language: f.language,
+  size: Buffer.byteLength(f.content, "utf8"),
+  updatedAt: f.updated_at.toISOString(),
+});
 
 router.get("/projects", async (req, res): Promise<void> => {
   res.json(await projectList(req.owner));
@@ -91,12 +106,11 @@ router.post("/projects", async (req, res): Promise<void> => {
           [uid(), mid, t.title, t.description, JSON.stringify(t.concepts), ti]);
       }
     }
-    const starter = input.language === "Python"
-      ? "# Your expense tracker starts here.\n# Describe an expense with a name, amount, and category.\n\nexpenses = []\n"
-      : ["JavaScript", "TypeScript", "React"].includes(input.language)
-        ? "// Your expense tracker starts here.\n// Describe an expense with a name, amount, and category.\n\nconst expenses = [];\n"
-        : "";
-    await c.query("INSERT INTO drafts (project_id,code,question) VALUES ($1,$2,'')", [projectId, input.sample ? encryptText(starter) : ""]);
+    const starter = starterFile(input.language);
+    const seedCode = input.sample ? starter.content : "";
+    await c.query("INSERT INTO drafts (project_id,code,question) VALUES ($1,$2,'')", [projectId, encryptText(seedCode)]);
+    await c.query("INSERT INTO project_files (id,project_id,path,language,content) VALUES ($1,$2,$3,$4,$5)",
+      [uid(), projectId, starter.path, languageFromPath(starter.path), encryptText(seedCode)]);
   });
   await recordActivity({
     actorKind: req.owner.kind,
@@ -149,6 +163,87 @@ router.put("/projects/:projectId/draft", async (req, res): Promise<void> => {
   const row = (await query("SELECT * FROM drafts WHERE project_id=$1", [projectId])).rows[0];
   res.json(SaveDraftResponse.parse({ code: decryptText(row.code), question: decryptText(row.question), updatedAt: row.updated_at.toISOString() }));
 });
+router.get("/projects/:projectId/files", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  await ownedProject(projectId, req.owner);
+  const { rows } = await query(
+    "SELECT id,path,language,content,updated_at FROM project_files WHERE project_id=$1 ORDER BY path",
+    [projectId],
+  );
+  res.json(ListProjectFilesResponse.parse(rows.map(row => fileMeta({ ...row, content: decryptText(row.content) }))));
+});
+router.post("/projects/:projectId/files", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  await ownedProject(projectId, req.owner);
+  const input = validate(CreateProjectFileBody, req.body);
+  const path = normalizeProjectPath(input.path);
+  const content = input.content ?? "";
+  if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
+    throw new HttpError(413, `A single file is limited to ${MAX_FILE_BYTES / 1000} KB.`);
+  }
+  const language = input.language?.trim().toLowerCase() || languageFromPath(path);
+  const row = await transaction(async c => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`project-files:${projectId}`]);
+    const count = (await c.query("SELECT count(*)::int AS n FROM project_files WHERE project_id=$1", [projectId])).rows[0].n;
+    if (count >= MAX_FILES_PER_PROJECT) throw new HttpError(429, `Projects support up to ${MAX_FILES_PER_PROJECT} files.`);
+    const existingRows = (await c.query("SELECT content FROM project_files WHERE project_id=$1", [projectId])).rows;
+    const total = existingRows.reduce((sum, f) => sum + Buffer.byteLength(decryptText(f.content), "utf8"), 0);
+    if (total + Buffer.byteLength(content, "utf8") > MAX_PROJECT_BYTES) {
+      throw new HttpError(413, "This project has reached its total storage limit.");
+    }
+    const existing = (await c.query("SELECT id FROM project_files WHERE project_id=$1 AND path=$2", [projectId, path])).rows[0];
+    if (existing) throw new HttpError(409, "A file with that path already exists.");
+    const id = uid();
+    return (await c.query(
+      "INSERT INTO project_files (id,project_id,path,language,content) VALUES ($1,$2,$3,$4,$5) RETURNING id,path,language,content,updated_at",
+      [id, projectId, path, language, encryptText(content)],
+    )).rows[0];
+  });
+  res.status(201).json(CreateProjectFileResponse.parse(fileMeta({ ...row, content })));
+});
+router.get("/projects/:projectId/files/:fileId", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  const fileId = idParam(req.params.fileId);
+  await ownedProject(projectId, req.owner);
+  const row = (await query(
+    "SELECT id,path,language,content,updated_at FROM project_files WHERE id=$1 AND project_id=$2",
+    [fileId, projectId],
+  )).rows[0];
+  if (!row) throw new HttpError(404, "File not found in this project.");
+  const content = decryptText(row.content);
+  res.json(GetProjectFileResponse.parse({ ...fileMeta({ ...row, content }), content }));
+});
+router.put("/projects/:projectId/files/:fileId", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  const fileId = idParam(req.params.fileId);
+  await ownedProject(projectId, req.owner);
+  const input = validate(UpdateProjectFileBody, req.body);
+  if (Buffer.byteLength(input.content, "utf8") > MAX_FILE_BYTES) {
+    throw new HttpError(413, `A single file is limited to ${MAX_FILE_BYTES / 1000} KB.`);
+  }
+  const row = await transaction(async c => {
+    const target = (await c.query("SELECT id FROM project_files WHERE id=$1 AND project_id=$2 FOR UPDATE", [fileId, projectId])).rows[0];
+    if (!target) throw new HttpError(404, "File not found in this project.");
+    const otherRows = (await c.query("SELECT content FROM project_files WHERE project_id=$1 AND id<>$2", [projectId, fileId])).rows;
+    const total = otherRows.reduce((sum, f) => sum + Buffer.byteLength(decryptText(f.content), "utf8"), 0);
+    if (total + Buffer.byteLength(input.content, "utf8") > MAX_PROJECT_BYTES) {
+      throw new HttpError(413, "This project has reached its total storage limit.");
+    }
+    return (await c.query(
+      "UPDATE project_files SET content=$3,updated_at=clock_timestamp() WHERE id=$1 AND project_id=$2 RETURNING id,path,language,content,updated_at",
+      [fileId, projectId, encryptText(input.content)],
+    )).rows[0];
+  });
+  res.json(UpdateProjectFileResponse.parse(fileMeta({ ...row, content: input.content })));
+});
+router.delete("/projects/:projectId/files/:fileId", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  const fileId = idParam(req.params.fileId);
+  await ownedProject(projectId, req.owner);
+  const { rowCount } = await query("DELETE FROM project_files WHERE id=$1 AND project_id=$2", [fileId, projectId]);
+  if (!rowCount) throw new HttpError(404, "File not found in this project.");
+  res.status(204).end();
+});
 router.patch("/projects/:projectId/tasks/:taskId", async (req, res): Promise<void> => {
   const projectId = idParam(req.params.projectId);
   const taskId = idParam(req.params.taskId);
@@ -174,7 +269,12 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
     if (!task) throw new HttpError(400, "Choose a task belonging to this project.");
   }
   await recoverInterrupted(projectId);
-  const hash = createHash("sha256").update(JSON.stringify({ question: input.question, code: input.code, mode: input.mode, taskId: input.taskId ?? null, simulateFailure: input.simulateFailure ?? false })).digest("hex");
+  let openPath: string | null = null;
+  if (input.openPath) {
+    try { openPath = normalizeProjectPath(input.openPath); }
+    catch (err) { throw new HttpError(400, err instanceof Error ? err.message : "Invalid open file path."); }
+  }
+  const hash = createHash("sha256").update(JSON.stringify({ question: input.question, code: input.code, mode: input.mode, taskId: input.taskId ?? null, openPath, simulateFailure: input.simulateFailure ?? false })).digest("hex");
   const validated = new Date();
   const column = req.owner.kind === "guest" ? "guest_id" : "workspace_id";
   const scopeId = req.owner.kind === "guest" ? req.owner.id : project.workspace_id ?? req.owner.personalWorkspaceId;
@@ -193,8 +293,8 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
     const running = (await c.query(`SELECT r.id FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.status='running' AND r.updated_at>now()-interval '3 minutes'`, [scopeId])).rows;
     if (running.length >= 2) throw new HttpError(429, "Two tutor requests are already running. Please wait for one to finish.");
     const runId = uid();
-    await c.query("INSERT INTO runs (id,project_id,idempotency_key,input_hash,question,code,mode,task_id,simulated,worker_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-      [runId, projectId, input.idempotencyKey, hash, encryptText(input.question), encryptText(input.code), input.mode, input.taskId ?? null, input.simulateFailure ?? false, workerId]);
+    await c.query("INSERT INTO runs (id,project_id,idempotency_key,input_hash,question,code,mode,task_id,open_path,simulated,worker_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [runId, projectId, input.idempotencyKey, hash, encryptText(input.question), encryptText(input.code), input.mode, input.taskId ?? null, openPath, input.simulateFailure ?? false, workerId]);
     await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content) VALUES ($1,$2,$3,'user',$4)", [uid(), projectId, runId, encryptText(input.question)]);
     const finished = new Date();
     for (const e of [

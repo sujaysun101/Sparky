@@ -29,6 +29,10 @@ import type {
   HealthStatus,
   OwnerWorkspace,
   Project,
+  ProjectFile,
+  ProjectFileContent,
+  ProjectFileInput,
+  ProjectFileUpdate,
   ProjectInput,
   ProjectWorkspaceInput,
   Run,
@@ -1342,6 +1346,442 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getSaveDraftMutationOptions(options), queryClient);
+    }
+
+export const getListProjectFilesUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/projects/${projectId}/files`
+}
+
+export const listProjectFiles = async (projectId: string, options?: Parameters<typeof customFetch>[1]): Promise<ProjectFile[]> => {
+
+  return customFetch<ProjectFile[]>(getListProjectFilesUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListProjectFilesQueryKey = (projectId: string,) => {
+    return [
+    `/api/projects/${projectId}/files`
+    ] as const;
+    }
+
+
+export const getListProjectFilesQueryOptions = <TData = Awaited<ReturnType<typeof listProjectFiles>>, TError = ErrorType<unknown>>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectFilesQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjectFiles>>> = ({ signal }) => listProjectFiles(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListProjectFilesQueryResult = NonNullable<Awaited<ReturnType<typeof listProjectFiles>>>
+export type ListProjectFilesQueryError = ErrorType<unknown>
+
+
+export function useListProjectFiles<TData = Awaited<ReturnType<typeof listProjectFiles>>, TError = ErrorType<unknown>>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectFiles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectFiles<TData = Awaited<ReturnType<typeof listProjectFiles>>, TError = ErrorType<unknown>>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectFiles>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectFiles<TData = Awaited<ReturnType<typeof listProjectFiles>>, TError = ErrorType<unknown>>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useListProjectFiles<TData = Awaited<ReturnType<typeof listProjectFiles>>, TError = ErrorType<unknown>>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectFilesQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateProjectFileUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/projects/${projectId}/files`
+}
+
+export const createProjectFile = async (projectId: string,
+    projectFileInput: ProjectFileInput, options?: Parameters<typeof customFetch>[1]): Promise<ProjectFile> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ProjectFile>(getCreateProjectFileUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectFileInput)
+  }
+);}
+
+
+
+
+
+export const getCreateProjectFileMutationKey = () => ['createProjectFile'] as const;
+
+export const getCreateProjectFileMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProjectFile>>, TError,CreateProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createProjectFile>>, TError,CreateProjectFileMutationVariables, TContext> => {
+
+const mutationKey = getCreateProjectFileMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createProjectFile>>, CreateProjectFileMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createProjectFile(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateProjectFileMutationResult = NonNullable<Awaited<ReturnType<typeof createProjectFile>>>
+    export type CreateProjectFileMutationBody = BodyType<ProjectFileInput>
+    export type CreateProjectFileMutationError = ErrorType<unknown>
+    export type CreateProjectFileMutationVariables = {projectId: string;data: BodyType<ProjectFileInput>}
+
+    export const useCreateProjectFile = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createProjectFile>>, TError,CreateProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createProjectFile>>,
+        TError,
+        CreateProjectFileMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateProjectFileMutationOptions(options), queryClient);
+    }
+
+export const getGetProjectFileUrl = (projectId: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/projects/${projectId}/files/${fileId}`
+}
+
+export const getProjectFile = async (projectId: string,
+    fileId: string, options?: Parameters<typeof customFetch>[1]): Promise<ProjectFileContent> => {
+
+  return customFetch<ProjectFileContent>(getGetProjectFileUrl(projectId,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProjectFileQueryKey = (projectId: string,
+    fileId: string,) => {
+    return [
+    `/api/projects/${projectId}/files/${fileId}`
+    ] as const;
+    }
+
+
+export const getGetProjectFileQueryOptions = <TData = Awaited<ReturnType<typeof getProjectFile>>, TError = ErrorType<unknown>>(projectId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectFileQueryKey(projectId,fileId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectFile>>> = ({ signal }) => getProjectFile(projectId,fileId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && fileId !== null && fileId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectFileQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectFile>>>
+export type GetProjectFileQueryError = ErrorType<unknown>
+
+
+export function useGetProjectFile<TData = Awaited<ReturnType<typeof getProjectFile>>, TError = ErrorType<unknown>>(
+ projectId: string,
+    fileId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectFile>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectFile>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectFile<TData = Awaited<ReturnType<typeof getProjectFile>>, TError = ErrorType<unknown>>(
+ projectId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectFile>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectFile>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectFile<TData = Awaited<ReturnType<typeof getProjectFile>>, TError = ErrorType<unknown>>(
+ projectId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetProjectFile<TData = Awaited<ReturnType<typeof getProjectFile>>, TError = ErrorType<unknown>>(
+ projectId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectFileQueryOptions(projectId,fileId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateProjectFileUrl = (projectId: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/projects/${projectId}/files/${fileId}`
+}
+
+export const updateProjectFile = async (projectId: string,
+    fileId: string,
+    projectFileUpdate: ProjectFileUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ProjectFileContent> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ProjectFileContent>(getUpdateProjectFileUrl(projectId,fileId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectFileUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateProjectFileMutationKey = () => ['updateProjectFile'] as const;
+
+export const getUpdateProjectFileMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProjectFile>>, TError,UpdateProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateProjectFile>>, TError,UpdateProjectFileMutationVariables, TContext> => {
+
+const mutationKey = getUpdateProjectFileMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateProjectFile>>, UpdateProjectFileMutationVariables> = (props) => {
+          const {projectId,fileId,data} = props ?? {};
+
+          return  updateProjectFile(projectId,fileId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateProjectFileMutationResult = NonNullable<Awaited<ReturnType<typeof updateProjectFile>>>
+    export type UpdateProjectFileMutationBody = BodyType<ProjectFileUpdate>
+    export type UpdateProjectFileMutationError = ErrorType<unknown>
+    export type UpdateProjectFileMutationVariables = {projectId: string;fileId: string;data: BodyType<ProjectFileUpdate>}
+
+    export const useUpdateProjectFile = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProjectFile>>, TError,UpdateProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateProjectFile>>,
+        TError,
+        UpdateProjectFileMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateProjectFileMutationOptions(options), queryClient);
+    }
+
+export const getDeleteProjectFileUrl = (projectId: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/projects/${projectId}/files/${fileId}`
+}
+
+export const deleteProjectFile = async (projectId: string,
+    fileId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteProjectFileUrl(projectId,fileId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteProjectFileMutationKey = () => ['deleteProjectFile'] as const;
+
+export const getDeleteProjectFileMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteProjectFile>>, TError,DeleteProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteProjectFile>>, TError,DeleteProjectFileMutationVariables, TContext> => {
+
+const mutationKey = getDeleteProjectFileMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteProjectFile>>, DeleteProjectFileMutationVariables> = (props) => {
+          const {projectId,fileId} = props ?? {};
+
+          return  deleteProjectFile(projectId,fileId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteProjectFileMutationResult = NonNullable<Awaited<ReturnType<typeof deleteProjectFile>>>
+
+    export type DeleteProjectFileMutationError = ErrorType<unknown>
+    export type DeleteProjectFileMutationVariables = {projectId: string;fileId: string}
+
+    export const useDeleteProjectFile = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteProjectFile>>, TError,DeleteProjectFileMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteProjectFile>>,
+        TError,
+        DeleteProjectFileMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteProjectFileMutationOptions(options), queryClient);
     }
 
 export const getUpdateTaskUrl = (projectId: string,

@@ -194,6 +194,48 @@ export interface DraftInput {
   simulateSaveFailure?: boolean;
 }
 
+export interface ProjectFile {
+  id: string;
+  path: string;
+  language: string;
+  size: number;
+  updatedAt: string;
+}
+
+export interface ProjectFileInput {
+  /**
+     * @minLength 1
+     * @maxLength 240
+     */
+  path: string;
+  /** @maxLength 100000 */
+  content?: string;
+  language?: string;
+}
+
+export interface ProjectFileUpdate {
+  /** @maxLength 100000 */
+  content: string;
+}
+
+export interface ProjectFileContent {
+  id: string;
+  path: string;
+  language: string;
+  content: string;
+  updatedAt: string;
+}
+
+export interface FileMapEntry {
+  path: string;
+  language: string;
+  size: number;
+  imports: string[];
+  exports: string[];
+  summary: string;
+  importedBy: string[];
+}
+
 export interface TaskUpdate {
   completed: boolean;
 }
@@ -298,6 +340,8 @@ export interface RunInput {
   code: string;
   mode: RunInputMode;
   taskId?: string;
+  /** @maxLength 240 */
+  openPath?: string;
   /**
      * @minLength 8
      * @maxLength 100
@@ -310,6 +354,8 @@ export interface Workspace {
   project: Project;
   milestones: Milestone[];
   draft: Draft;
+  files: ProjectFile[];
+  fileMap: FileMapEntry[];
   messages: Message[];
   runs: Run[];
 }

@@ -2,6 +2,7 @@ import { pool, type PoolClient } from "@workspace/db";
 import { GetWorkspaceResponse, GetRunResponse, ListProjectsResponse } from "@workspace/api-zod";
 import { randomUUID } from "node:crypto";
 import { decryptJson, decryptText } from "./crypto";
+import { buildFileMap, languageFromPath, starterFile } from "./file-map";
 
 export const uid = () => randomUUID();
 export const query = pool.query.bind(pool);
@@ -134,6 +135,39 @@ export async function workspace(projectId: string, owner: ProjectOwner) {
   const { rows: ms } = await query("SELECT * FROM milestones WHERE project_id=$1 ORDER BY position", [projectId]);
   const { rows: ts } = await query("SELECT t.* FROM tasks t JOIN milestones m ON m.id=t.milestone_id WHERE m.project_id=$1 ORDER BY t.position", [projectId]);
   const draft = (await query("SELECT * FROM drafts WHERE project_id=$1", [projectId])).rows[0];
+  let { rows: fileRows } = await query(
+    "SELECT id,path,language,content,updated_at FROM project_files WHERE project_id=$1 ORDER BY path",
+    [projectId],
+  );
+  // Projects created before multi-file storage hold their code only in the
+  // legacy draft row. Seed one file on first read so the editor and the tutor
+  // file map always have something real to work with.
+  if (fileRows.length === 0 && draft) {
+    const starter = starterFile(project.language);
+    await query(
+      "INSERT INTO project_files (id,project_id,path,language,content) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (project_id,path) DO NOTHING",
+      [uid(), projectId, starter.path, languageFromPath(starter.path), draft.code ?? ""],
+    );
+    fileRows = (await query(
+      "SELECT id,path,language,content,updated_at FROM project_files WHERE project_id=$1 ORDER BY path",
+      [projectId],
+    )).rows;
+  }
+  const plainFiles = fileRows.map(f => ({
+    id: f.id as string,
+    path: f.path as string,
+    language: f.language as string,
+    content: decryptText(f.content as string),
+    updatedAt: (f.updated_at as Date).toISOString(),
+  }));
+  const files = plainFiles.map(f => ({
+    id: f.id,
+    path: f.path,
+    language: f.language,
+    size: Buffer.byteLength(f.content, "utf8"),
+    updatedAt: f.updatedAt,
+  }));
+  const fileMap = buildFileMap(plainFiles);
   const { rows: messages } = await query("SELECT * FROM tutor_messages WHERE project_id=$1 ORDER BY created_at,id", [projectId]);
   const { rows: runs } = await query("SELECT id FROM runs WHERE project_id=$1 ORDER BY created_at DESC LIMIT 20", [projectId]);
   return GetWorkspaceResponse.parse({
@@ -142,6 +176,8 @@ export async function workspace(projectId: string, owner: ProjectOwner) {
       id: t.id, title: t.title, description: t.description, completed: t.completed, concepts: t.concepts,
     })) })),
     draft: { code: decryptText(draft.code), question: decryptText(draft.question), updatedAt: draft.updated_at.toISOString() },
+    files,
+    fileMap,
     messages: messages.map(m => {
       const guidance = m.guidance ? decryptJson(m.guidance) : null;
       return { id: m.id, role: m.role, content: decryptText(m.content), createdAt: m.created_at.toISOString(), runId: m.run_id, ...(guidance ? { guidance } : {}) };

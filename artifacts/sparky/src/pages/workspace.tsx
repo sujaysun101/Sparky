@@ -12,14 +12,21 @@ import {
   getGetRunQueryKey,
   useRetryRun,
   useAcknowledgeRun,
+  useGetProjectFile,
+  getGetProjectFileQueryKey,
+  useCreateProjectFile,
+  useUpdateProjectFile,
+  useDeleteProjectFile,
   type Run,
   type RunInputMode,
   type Workspace,
   type Task,
+  type ProjectFile,
 } from "@workspace/api-client-react";
-import { ArrowLeft, Check, CloudOff, Loader2, RotateCw, Activity, ListChecks, Code2, MessageSquare, AlertTriangle, BookOpen, Circle, Undo2, Braces } from "lucide-react";
+import { ArrowLeft, Check, CloudOff, Loader2, RotateCw, Activity, ListChecks, Code2, MessageSquare, AlertTriangle, BookOpen, Circle, Undo2, Braces, FileCode2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CodeEditor } from "@/components/code-editor";
+import { EditorTabs, FileTree } from "@/components/project-files";
 import { TutorPanel } from "@/components/tutor-panel";
 import { SettingsControls } from "@/components/settings-modal";
 import { playCompletionChime, useSettings } from "@/lib/settings";
@@ -30,6 +37,7 @@ import { errMsg, newKey, readBackup, writeBackup } from "@/lib/sparky";
 type Tab = "plan" | "code" | "tutor" | "how";
 type SaveState = "idle" | "unsaved" | "saving" | "saved" | "failed";
 const TERMINAL = ["completed", "failed", "interrupted"];
+const NO_FILES: ProjectFile[] = [];
 
 export default function WorkspacePage({ projectIdOverride }: { projectIdOverride?: string } = {}) {
   const params = useParams<{ id: string }>();
@@ -42,10 +50,22 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const startRun = useStartRun();
   const retryRun = useRetryRun();
   const ackRun = useAcknowledgeRun();
+  const createFile = useCreateProjectFile();
+  const updateFile = useUpdateProjectFile();
+  const deleteFile = useDeleteProjectFile();
 
   const [tab, setTab] = useState<Tab>("code");
 
-  /* ---------- draft + autosave ---------- */
+  /* ---------- project files + autosave ---------- */
+  const files = ws.data?.files ?? NO_FILES;
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const activeFile = files.find((f) => f.path === activePath) ?? null;
+  const fileQ = useGetProjectFile(projectId, activeFile?.id ?? "", {
+    query: { enabled: !!activeFile, queryKey: getGetProjectFileQueryKey(projectId, activeFile?.id ?? "") },
+  });
+
   const [code, setCode] = useState("");
   const [cursorPosition, setCursorPosition] = useState(0);
   const [aiUndoAvailable, setAiUndoAvailable] = useState(false);
@@ -61,46 +81,67 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const simSaveRef = useRef(false);
   simSaveRef.current = simSave;
   const initFor = useRef<string | null>(null);
+  const loadedFile = useRef<string | null>(null);
+  const pickedInitial = useRef(false);
   const latest = useRef({ code: "", question: "" });
   const timer = useRef<number | undefined>(undefined);
   const seq = useRef(0);
   const saveFn = useRef(saveDraft.mutateAsync);
+  const updateFileFn = useRef(updateFile.mutateAsync);
   const saving = useRef(false);
   saveFn.current = saveDraft.mutateAsync;
+  updateFileFn.current = updateFile.mutateAsync;
+  const activeFileRef = useRef<ProjectFile | null>(null);
+  activeFileRef.current = activeFile;
 
-  const doSave = useCallback(async () => {
+  const doSave = useCallback(async (): Promise<boolean> => {
     window.clearTimeout(timer.current);
-    // Serialize saves so an older slow write cannot overwrite a newer draft.
+    // Serialize saves so an older slow write cannot overwrite a newer buffer.
     if (saving.current) {
       timer.current = window.setTimeout(() => void doSave(), 400);
-      return;
+      return false;
     }
     saving.current = true;
     const snap = { ...latest.current };
+    const file = activeFileRef.current;
     const my = ++seq.current;
     setSaveState("saving");
     try {
+      if (file) {
+        const saved = await updateFileFn.current({ projectId, fileId: file.id, data: { content: snap.code } });
+        if (my !== seq.current) return false;
+        qc.setQueryData(getGetProjectFileQueryKey(projectId, file.id), saved);
+        qc.setQueryData<Workspace>(wsKey, (old) => (old ? {
+          ...old,
+          files: old.files.map((f) => (f.id === file.id
+            ? { ...f, size: new TextEncoder().encode(snap.code).length, updatedAt: saved.updatedAt }
+            : f)),
+        } : old));
+      }
       const d = await saveFn.current({ projectId, data: { ...snap, simulateSaveFailure: simSaveRef.current || undefined } });
-      if (my !== seq.current) return;
+      if (my !== seq.current) return false;
+      const stillActive = activeFileRef.current?.path;
       const clean = latest.current.code === snap.code && latest.current.question === snap.question;
-      setLocalBackup(writeBackup(projectId, { ...latest.current, dirty: !clean, at: Date.now() }));
+      setLocalBackup(writeBackup(projectId, { ...latest.current, path: stillActive, dirty: !clean, at: Date.now() }));
       setSaveState(clean ? "saved" : "unsaved");
       setSaveError(null);
       setSavedAt(d.updatedAt);
-      qc.setQueryData<Workspace>(getGetWorkspaceQueryKey(projectId), (old) => (old ? { ...old, draft: d } : old));
+      qc.setQueryData<Workspace>(wsKey, (old) => (old ? { ...old, draft: d } : old));
+      return true;
     } catch (e) {
-      if (my !== seq.current) return;
+      if (my !== seq.current) return false;
       setSaveState("failed");
       setSaveError(errMsg(e));
+      return false;
     } finally {
       saving.current = false;
     }
-  }, [projectId, qc]);
+  }, [projectId, qc, wsKey]);
 
   const schedule = useCallback(
     (next: { code: string; question: string }) => {
       latest.current = next;
-      setLocalBackup(writeBackup(projectId, { ...next, dirty: true, at: Date.now() }));
+      setLocalBackup(writeBackup(projectId, { ...next, path: activeFileRef.current?.path, dirty: true, at: Date.now() }));
       setSaveState("unsaved");
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void doSave(), 900);
@@ -111,23 +152,108 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   useEffect(() => {
+    if (!ws.data) return;
+    if (activePath && files.some((f) => f.path === activePath)) return;
+    if (pickedInitial.current || files.length === 0) return;
+    pickedInitial.current = true;
+    setActivePath(files[0].path);
+    setOpenTabs([files[0].path]);
+  }, [ws.data, files, activePath]);
+
+  useEffect(() => {
     const data = ws.data;
     if (!data || initFor.current === projectId) return;
+    const switched = initFor.current !== null;
     initFor.current = projectId;
-    const b = readBackup(projectId);
-    if (b?.dirty && (b.code !== data.draft.code || b.question !== data.draft.question)) {
-      setCode(b.code);
-      setQuestion(b.question);
-      setRestored(true);
-      schedule({ code: b.code, question: b.question });
-    } else {
-      setCode(data.draft.code);
-      setQuestion(data.draft.question);
-      latest.current = { code: data.draft.code, question: data.draft.question };
-      setSavedAt(data.draft.updatedAt);
-      setSaveState("saved");
+    if (switched) {
+      // A different project may reuse the same file path (for example main.py),
+      // so clear the loaded-file marker or the new project's content is skipped.
+      loadedFile.current = null;
+      pickedInitial.current = false;
+      setActivePath(null);
+      setOpenTabs([]);
+      setCode("");
+      setRestored(false);
+      latest.current = { code: "", question: data.draft.question };
     }
-  }, [ws.data, projectId, schedule]);
+    setQuestion(data.draft.question);
+    latest.current = { code: latest.current.code, question: data.draft.question };
+  }, [ws.data, projectId]);
+
+  useEffect(() => {
+    const data = fileQ.data;
+    if (!activeFile || !data || data.id !== activeFile.id) return;
+    if (loadedFile.current === activeFile.path) return;
+    loadedFile.current = activeFile.path;
+    const backup = readBackup(projectId);
+    const useBackup = !!backup?.dirty && backup.path === activeFile.path && backup.code !== data.content;
+    const content = useBackup ? backup!.code : data.content;
+    setCode(content);
+    latest.current = { code: content, question: latest.current.question };
+    setSavedAt(data.updatedAt);
+    setSaveState("saved");
+    setRestored(useBackup);
+    if (useBackup) schedule({ code: content, question: latest.current.question });
+  }, [activeFile, fileQ.data, projectId, schedule]);
+
+  const selectPath = async (path: string) => {
+    if (path === activePath) return;
+    if (saveState === "unsaved" || saveState === "failed") {
+      if (!(await doSave())) return;
+    }
+    loadedFile.current = null;
+    setFileError(null);
+    setActivePath(path);
+    setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
+  };
+
+  const closeTab = (path: string) => {
+    setOpenTabs((prev) => prev.filter((p) => p !== path));
+    if (path !== activePath) return;
+    const remaining = files.find((f) => f.path !== path);
+    if (remaining) void selectPath(remaining.path);
+    else {
+      loadedFile.current = null;
+      setActivePath(null);
+      setCode("");
+      latest.current = { code: "", question: latest.current.question };
+    }
+  };
+
+  async function createProjectFile(path: string) {
+    setFileError(null);
+    try {
+      const created = await createFile.mutateAsync({ projectId, data: { path } });
+      await qc.invalidateQueries({ queryKey: wsKey });
+      loadedFile.current = null;
+      setActivePath(created.path);
+      setOpenTabs((prev) => (prev.includes(created.path) ? prev : [...prev, created.path]));
+      setCode("");
+      latest.current = { code: "", question: latest.current.question };
+      setSaveState("idle");
+    } catch (e) {
+      throw new Error(errMsg(e));
+    }
+  }
+
+  async function removeProjectFile(path: string) {
+    const target = files.find((f) => f.path === path);
+    if (!target) return;
+    setFileError(null);
+    try {
+      await deleteFile.mutateAsync({ projectId, fileId: target.id });
+      await qc.invalidateQueries({ queryKey: wsKey });
+      setOpenTabs((prev) => prev.filter((p) => p !== path));
+      if (path === activePath) {
+        loadedFile.current = null;
+        setActivePath(null);
+        setCode("");
+        latest.current = { code: "", question: latest.current.question };
+      }
+    } catch (e) {
+      throw new Error(errMsg(e));
+    }
+  }
 
   const onCode = (v: string) => {
     aiUndo.current = null;
@@ -222,7 +348,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const [failedRunId, setFailedRunId] = useState<string | null>(null);
   const [simAi, setSimAi] = useState(false);
   const [mode, setMode] = useState<RunInputMode>(() => settings.defaultTutorMode);
-  const lastSend = useRef<{ key: string; question: string; code: string; simulated: boolean; mode: RunInputMode; taskId?: string; runId?: string; clear: boolean } | null>(null);
+  const lastSend = useRef<{ key: string; question: string; code: string; openPath?: string; simulated: boolean; mode: RunInputMode; taskId?: string; runId?: string; clear: boolean } | null>(null);
   const handled = useRef(new Set<string>());
 
   useEffect(() => {
@@ -281,17 +407,17 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   async function send(q: string, m: RunInputMode, clear: boolean) {
     if (sending || !q.trim()) return;
     const prev = lastSend.current;
-    const same = prev && prev.question === q && prev.code === latest.current.code && prev.simulated === simAi && prev.mode === m && prev.taskId === currentTask?.id;
+    const same = prev && prev.question === q && prev.code === latest.current.code && prev.openPath === activeFile?.path && prev.simulated === simAi && prev.mode === m && prev.taskId === currentTask?.id;
     if (same && prev.runId) return retry(prev.runId);
     const key = same ? prev.key : newKey();
-    lastSend.current = { key, question: q, code: latest.current.code, simulated: simAi, mode: m, taskId: currentTask?.id, clear };
+    lastSend.current = { key, question: q, code: latest.current.code, openPath: activeFile?.path, simulated: simAi, mode: m, taskId: currentTask?.id, clear };
     setSending(true);
     setSendError(null);
     setFailedRunId(null);
     try {
       const r = await startRun.mutateAsync({
         projectId,
-        data: { question: q, code: latest.current.code, mode: m, taskId: currentTask?.id, idempotencyKey: key, simulateFailure: simAi || undefined },
+        data: { question: q, code: latest.current.code, mode: m, taskId: currentTask?.id, openPath: activeFile?.path, idempotencyKey: key, simulateFailure: simAi || undefined },
       });
       lastSend.current.runId = r.id;
       qc.setQueryData(getGetRunQueryKey(r.id), r);
@@ -426,17 +552,41 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3 border-b border-white/5 bg-[hsl(222_20%_18%)] px-4 py-1.5 font-mono text-[11px] text-white/60">
-              <span className="inline-flex items-center gap-1.5"><Braces className="h-3 w-3 text-[hsl(14_78%_65%)]" aria-hidden />{project.language.toLowerCase()} · not executed</span>
+              <span className="inline-flex min-w-0 items-center gap-1.5" title={activeFile?.path}>
+                <Braces className="h-3 w-3 shrink-0 text-[hsl(14_78%_65%)]" aria-hidden />
+                <span className="truncate">{activeFile?.path ?? `${project.language} · no file selected`}</span>
+                <span className="shrink-0 text-white/35">· not executed</span>
+              </span>
               {aiUndoAvailable && <button type="button" data-testid="button-undo-ai-edit" onClick={undoAiEdit} className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-1 text-[11px] text-white/85 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Undo2 className="h-3 w-3" aria-hidden /> Undo AI edit</button>}
               <span role="status" aria-live="polite" data-testid="status-editor-ai-edit" className="sr-only">{editorNotice}</span>
               <SaveBadge state={saveState} savedAt={savedAt} error={saveError} onRetry={() => void doSave()} localBackup={localBackup} />
               {restored && <span className="text-[hsl(42_80%_65%)]">restored unsaved backup</span>}
+              {fileError && <span role="alert" className="text-[hsl(356_80%_70%)]">{fileError}</span>}
               <label className="ml-auto flex items-center gap-1.5">
                 <input type="checkbox" data-testid="checkbox-simulate-save-failure" checked={simSave} onChange={(e) => setSimSave(e.target.checked)} />
                 Simulate save failure
               </label>
             </div>
-            <CodeEditor value={code} onChange={onCode} language={project.language} cursorPosition={cursorPosition} onCursorChange={setCursorPosition} />
+            <EditorTabs tabs={openTabs} activePath={activePath} onSelect={(path) => void selectPath(path)} onClose={closeTab} />
+            <div className="flex min-h-0 flex-1">
+              <FileTree
+                files={files}
+                activePath={activePath}
+                onSelect={(path) => void selectPath(path)}
+                onCreate={createProjectFile}
+                onDelete={removeProjectFile}
+                busy={createFile.isPending || deleteFile.isPending}
+              />
+              {activeFile ? (
+                <CodeEditor value={code} onChange={onCode} language={activeFile.language} path={activeFile.path} cursorPosition={cursorPosition} onCursorChange={setCursorPosition} />
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-[hsl(222_22%_14%)] p-6 text-center">
+                  <FileCode2 className="h-6 w-6 text-white/40" aria-hidden />
+                  <p className="text-sm text-white/70">This project has no saved files yet.</p>
+                  <p className="max-w-xs text-xs text-white/40">Use <span className="font-mono text-white/70">New</span> in the file panel to create your first file. Your tutor sees every file's map and the file you have open.</p>
+                </div>
+              )}
+            </div>
           </div>
           <div className={`${show("how")} min-h-[55dvh] flex-col border-t border-border bg-card lg:h-[38%] lg:min-h-0 lg:flex-none lg:flex-1`}>
             <TracePanel run={run} runs={runs} selectedId={runId} onSelect={setSelRun} onRetry={(id) => void retry(id)} retrying={retryRun.isPending} live={live} busy={sending} />

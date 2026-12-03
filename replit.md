@@ -25,7 +25,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 ## Where things live
 
 - Frontend: `artifacts/sparky/src`
-- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/ai.ts`, `lib/store.ts`
+- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/ai.ts`, `lib/store.ts`
 - Database: `lib/db/src/schema/sparky.ts`; migrations in `lib/db/drizzle`
 - Contract: `lib/api-spec/openapi.yaml`
 - Complete setup, demo script, security, and verification limitations: `README.md`
@@ -40,7 +40,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 
 ## Product
 
-Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, autosaved code/question drafts, hint/explanation/solution tutoring, and live persisted request tracing with safe failure controls. “Collaborative” means learner + AI, not multiplayer.
+Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, a Monaco file tree with tabs and per-file autosave, hint/explanation/solution tutoring with a deterministic project file map, and live persisted request tracing with safe failure controls. “Collaborative” means learner + AI, not multiplayer.
 
 ## User preferences
 

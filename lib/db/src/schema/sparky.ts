@@ -47,6 +47,19 @@ export const drafts = pgTable("drafts", {
   question: text("question").notNull().default(""),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+export const projectFiles = pgTable("project_files", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  path: text("path").notNull(),
+  language: text("language").notNull(),
+  content: text("content").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("project_files_path_idx").on(t.projectId, t.path),
+  index("project_files_project_idx").on(t.projectId),
+  check("project_files_path_length_check", sql`char_length(${t.path}) BETWEEN 1 AND 240`),
+]);
 export const runs = pgTable("runs", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
@@ -56,6 +69,7 @@ export const runs = pgTable("runs", {
   code: text("code").notNull(),
   mode: text("mode").notNull(),
   taskId: text("task_id"),
+  openPath: text("open_path"),
   status: text("status").notNull().default("running"),
   error: text("error"),
   attempt: integer("attempt").notNull().default(1),

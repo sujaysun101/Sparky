@@ -10,10 +10,8 @@ export function newKey(): string {
   return `send-${r}`;
 }
 
-export type DraftBackup = { code: string; question: string; dirty: boolean; at: number };
-
+export type DraftBackup = { code: string; question: string; path?: string; dirty: boolean; at: number };
 const k = (id: string) => `sparky:draft:${id}`;
-
 export function readBackup(id: string): DraftBackup | null {
   try {
     const raw = localStorage.getItem(k(id));

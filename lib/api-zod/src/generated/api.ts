@@ -196,6 +196,22 @@ export const CreateProjectResponse = zod.object({
   "question": zod.string(),
   "updatedAt": zod.string()
 }),
+  "files": zod.array(zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "updatedAt": zod.string()
+})),
+  "fileMap": zod.array(zod.object({
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "imports": zod.array(zod.string()),
+  "exports": zod.array(zod.string()),
+  "summary": zod.string(),
+  "importedBy": zod.array(zod.string())
+})),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
@@ -274,6 +290,22 @@ export const GetWorkspaceResponse = zod.object({
   "question": zod.string(),
   "updatedAt": zod.string()
 }),
+  "files": zod.array(zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "updatedAt": zod.string()
+})),
+  "fileMap": zod.array(zod.object({
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "imports": zod.array(zod.string()),
+  "exports": zod.array(zod.string()),
+  "summary": zod.string(),
+  "importedBy": zod.array(zod.string())
+})),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
@@ -356,6 +388,22 @@ export const MoveProjectToWorkspaceResponse = zod.object({
   "question": zod.string(),
   "updatedAt": zod.string()
 }),
+  "files": zod.array(zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "updatedAt": zod.string()
+})),
+  "fileMap": zod.array(zod.object({
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "imports": zod.array(zod.string()),
+  "exports": zod.array(zod.string()),
+  "summary": zod.string(),
+  "importedBy": zod.array(zod.string())
+})),
   "messages": zod.array(zod.object({
   "id": zod.string(),
   "role": zod.enum(['user', 'assistant']),
@@ -419,6 +467,89 @@ export const SaveDraftResponse = zod.object({
 })
 
 
+export const ListProjectFilesParams = zod.object({
+  "projectId": zod.coerce.string()
+})
+
+export const ListProjectFilesResponseItem = zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "updatedAt": zod.string()
+})
+export const ListProjectFilesResponse = zod.array(ListProjectFilesResponseItem)
+
+
+export const CreateProjectFileParams = zod.object({
+  "projectId": zod.coerce.string()
+})
+
+export const createProjectFileBodyPathMax = 240;
+
+export const createProjectFileBodyContentMax = 100000;
+
+
+
+export const CreateProjectFileBody = zod.object({
+  "path": zod.string().min(1).max(createProjectFileBodyPathMax),
+  "content": zod.string().max(createProjectFileBodyContentMax).optional(),
+  "language": zod.string().optional()
+})
+
+export const CreateProjectFileResponse = zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "size": zod.number().int(),
+  "updatedAt": zod.string()
+})
+
+
+export const GetProjectFileParams = zod.object({
+  "projectId": zod.coerce.string(),
+  "fileId": zod.coerce.string()
+})
+
+export const GetProjectFileResponse = zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "content": zod.string(),
+  "updatedAt": zod.string()
+})
+
+
+export const UpdateProjectFileParams = zod.object({
+  "projectId": zod.coerce.string(),
+  "fileId": zod.coerce.string()
+})
+
+export const updateProjectFileBodyContentMax = 100000;
+
+
+
+export const UpdateProjectFileBody = zod.object({
+  "content": zod.string().max(updateProjectFileBodyContentMax)
+})
+
+export const UpdateProjectFileResponse = zod.object({
+  "id": zod.string(),
+  "path": zod.string(),
+  "language": zod.string(),
+  "content": zod.string(),
+  "updatedAt": zod.string()
+})
+
+
+export const DeleteProjectFileParams = zod.object({
+  "projectId": zod.coerce.string(),
+  "fileId": zod.coerce.string()
+})
+
+export const DeleteProjectFileResponse = zod.void()
+
+
 export const UpdateTaskParams = zod.object({
   "projectId": zod.coerce.string(),
   "taskId": zod.coerce.string()
@@ -448,6 +579,8 @@ export const startRunBodyQuestionMax = 4000;
 
 export const startRunBodyCodeMax = 30000;
 
+export const startRunBodyOpenPathMax = 240;
+
 export const startRunBodyIdempotencyKeyMin = 8;
 export const startRunBodyIdempotencyKeyMax = 100;
 
@@ -458,6 +591,7 @@ export const StartRunBody = zod.object({
   "code": zod.string().max(startRunBodyCodeMax),
   "mode": zod.enum(['hint', 'explain', 'solution']),
   "taskId": zod.string().optional(),
+  "openPath": zod.string().max(startRunBodyOpenPathMax).optional(),
   "idempotencyKey": zod.string().min(startRunBodyIdempotencyKeyMin).max(startRunBodyIdempotencyKeyMax),
   "simulateFailure": zod.boolean().optional()
 })

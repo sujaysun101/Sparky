@@ -3,6 +3,7 @@ import { query, transaction, uid } from "./store";
 import { logger } from "./logger";
 import { decryptText, encryptJson, encryptText } from "./crypto";
 import { recordActivity } from "./site-controls";
+import { buildTutorContext } from "./file-map";
 
 export const workerId = uid();
 const active = new Set<string>();
@@ -50,16 +51,21 @@ async function processRun(runId: string, simulate: boolean) {
     const actorKind = projectRow?.guest_id ? "guest" : "user";
     const actorRawId = projectRow?.guest_id ?? projectRow?.created_by ?? projectRow?.user_id ?? run.project_id;
     const task = run.task_id ? (await query("SELECT t.title,t.description,t.concepts FROM tasks t JOIN milestones m ON t.milestone_id=m.id WHERE t.id=$1 AND m.project_id=$2", [run.task_id, run.project_id])).rows[0] : null;
+    const { rows: fileRows } = await query("SELECT path,language,content FROM project_files WHERE project_id=$1 ORDER BY path", [run.project_id]);
+    const tutorContext = buildTutorContext(
+      fileRows.map(f => ({ path: f.path, content: decryptText(f.content), language: f.language })),
+      run.open_path ?? null,
+    );
     const historyRows = (await query("SELECT role,content FROM tutor_messages WHERE project_id=$1 AND run_id<>$2 ORDER BY created_at DESC LIMIT 8", [run.project_id, runId])).rows.reverse();
     const history = historyRows.map(h => ({ role: h.role, content: decryptText(h.content) }));
-    await finish(stepId, "completed", "Learner message is safely stored. Project context and recent conversation loaded.", {
-      received: { runId, projectId: run.project_id, taskId: run.task_id ?? null },
-      sent: { projectTitle: project?.title, language: project?.language, level: project?.level, taskTitle: task?.title ?? null, historyMessages: history.length },
+    await finish(stepId, "completed", "Learner message is safely stored. Project file map, direct imports and recent conversation loaded.", {
+      received: { runId, projectId: run.project_id, taskId: run.task_id ?? null, openPath: run.open_path ?? null },
+      sent: { projectTitle: project?.title, language: project?.language, level: project?.level, taskTitle: task?.title ?? null, historyMessages: history.length, projectFiles: fileRows.length, contextFiles: tutorContext.directImports.length },
     });
     let output: unknown;
     let aiUsage: { model: string; inputTokens: number; outputTokens: number; totalTokens: number; costUsd: number } | undefined;
     for (let providerAttempt = 0; providerAttempt < 3; providerAttempt++) {
-      const aiInputSummary = { mode: run.mode, language: project?.language, level: project?.level, question: plainQuestion, codeChars: plainCode.length, historyMessages: history.length };
+      const aiInputSummary = { mode: run.mode, language: project?.language, level: project?.level, question: plainQuestion, openPath: tutorContext.openFilePath, filesInMap: tutorContext.fileMap.length, directImports: tutorContext.directImports.map(f => f.path), codeChars: plainCode.length, historyMessages: history.length };
       stepId = await event(runId, "ai", "running", simulate ? "Controlled demo: intentionally failing the AI step before any external request." : "Requesting contextual guidance from Gemini.", attempt, {
         received: aiInputSummary,
       });
@@ -67,13 +73,17 @@ async function processRun(runId: string, simulate: boolean) {
         if (simulate) throw new ProviderFailure("Simulated AI failure (demo). No provider request was sent. Retry this run to make a real AI request.");
         const result = await generateJsonWithUsage(
           `You are Sparky, a patient, encouraging coding and CS tutor. Use the supplied project and current task as context.
+          The input includes fileMap (every file with its imports, exports and one-line summary) and directImports
+          (full text of the files the learner's open file imports). The code field is the learner's current editor buffer
+          and openPath is the file it belongs to. Refer to files by path when discussing project structure. Prefer the
+          smallest next step that helps the learner reason for themselves.
           Mode hint: give one concise Socratic hint, a useful next step, and NO complete solution or complete code.
           Mode explain: explain simply using the learner's project, and NO complete solution.
           Mode solution: the learner explicitly requests a solution; you may provide a complete solution with explanation.
           Never claim to have run code. Mention relevant safety considerations. Return JSON with fields explanation:string,
           nextStep:string, codeExample?:string (only if mode solution), concepts:string[], commonMistakes:string[],
           nextTopicsToLearn:string[], encouragement:string. Keep the explanation focused and the guidance friendly.`,
-          { project, task, history, question: plainQuestion, code: plainCode, mode: run.mode },
+          { project, task, history, question: plainQuestion, code: plainCode, mode: run.mode, openPath: tutorContext.openFilePath, fileMap: tutorContext.fileMap, directImports: tutorContext.directImports, contextNote: tutorContext.note, omittedFiles: tutorContext.omittedFiles },
         );
         output = result.data;
         aiUsage = result.usage;

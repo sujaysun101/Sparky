@@ -16,6 +16,8 @@ export interface RunInput {
   code: string;
   mode: RunInputMode;
   taskId?: string;
+  /** @maxLength 240 */
+  openPath?: string;
   /**
      * @minLength 8
      * @maxLength 100

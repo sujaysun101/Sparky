@@ -176,6 +176,60 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Draft"}
+  /projects/{projectId}/files:
+    parameters:
+      - {name: projectId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: listProjectFiles
+      responses:
+        "200":
+          description: File metadata for the project, ordered by path
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/ProjectFile"}}
+    post:
+      operationId: createProjectFile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProjectFileInput"}
+      responses:
+        "201":
+          description: File created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectFile"}
+  /projects/{projectId}/files/{fileId}:
+    parameters:
+      - {name: projectId, in: path, required: true, schema: {type: string}}
+      - {name: fileId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getProjectFile
+      responses:
+        "200":
+          description: Full file content
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectFileContent"}
+    put:
+      operationId: updateProjectFile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProjectFileUpdate"}
+      responses:
+        "200":
+          description: File saved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectFileContent"}
+    delete:
+      operationId: deleteProjectFile
+      responses:
+        "204":
+          description: File deleted
   /projects/{projectId}/tasks/{taskId}:
     parameters:
       - {name: projectId, in: path, required: true, schema: {type: string}}
@@ -381,6 +435,47 @@ components:
         code: {type: string, maxLength: 30000}
         question: {type: string, maxLength: 4000}
         simulateSaveFailure: {type: boolean}
+    ProjectFile:
+      type: object
+      required: [id, path, language, size, updatedAt]
+      properties:
+        id: {type: string}
+        path: {type: string}
+        language: {type: string}
+        size: {type: integer}
+        updatedAt: {type: string}
+    ProjectFileInput:
+      type: object
+      required: [path]
+      properties:
+        path: {type: string, minLength: 1, maxLength: 240}
+        content: {type: string, maxLength: 100000}
+        language: {type: string}
+    ProjectFileUpdate:
+      type: object
+      required: [content]
+      properties:
+        content: {type: string, maxLength: 100000}
+    ProjectFileContent:
+      type: object
+      required: [id, path, language, content, updatedAt]
+      properties:
+        id: {type: string}
+        path: {type: string}
+        language: {type: string}
+        content: {type: string}
+        updatedAt: {type: string}
+    FileMapEntry:
+      type: object
+      required: [path, language, size, imports, exports, summary, importedBy]
+      properties:
+        path: {type: string}
+        language: {type: string}
+        size: {type: integer}
+        imports: {type: array, items: {type: string}}
+        exports: {type: array, items: {type: string}}
+        summary: {type: string}
+        importedBy: {type: array, items: {type: string}}
     TaskUpdate:
       type: object
       required: [completed]
@@ -441,14 +536,17 @@ components:
         code: {type: string, maxLength: 30000}
         mode: {type: string, enum: [hint, explain, solution]}
         taskId: {type: string}
+        openPath: {type: string, maxLength: 240}
         idempotencyKey: {type: string, minLength: 8, maxLength: 100}
         simulateFailure: {type: boolean}
     Workspace:
       type: object
-      required: [project, milestones, draft, messages, runs]
+      required: [project, milestones, draft, files, fileMap, messages, runs]
       properties:
         project: {$ref: "#/components/schemas/Project"}
         milestones: {type: array, items: {$ref: "#/components/schemas/Milestone"}}
         draft: {$ref: "#/components/schemas/Draft"}
+        files: {type: array, items: {$ref: "#/components/schemas/ProjectFile"}}
+        fileMap: {type: array, items: {$ref: "#/components/schemas/FileMapEntry"}}
         messages: {type: array, items: {$ref: "#/components/schemas/Message"}}
         runs: {type: array, items: {$ref: "#/components/schemas/Run"}}

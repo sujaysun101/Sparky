@@ -17,6 +17,7 @@ Sparky is a project-based coding and computer science learning companion. A lear
 - TypeScript, API production build, and frontend production build pass.
 - **Live Anthropic is configured through Replit AI Integrations.** Phone verification and managed-provider provisioning are complete.
 - Live custom-plan generation and a successful real tutor response after the simulated AI failure passed the acceptance suite. The retry retained its run ID and did not duplicate the learner message or assistant result.
+- Phase 1 multi-file editing is implemented in source: a locally bundled Monaco editor with a file tree and tabs, per-file autosave to `project_files`, and a tutor file map plus direct imports. Typecheck and both production builds pass. The new multi-file flow has not yet been exercised against a live database in this environment.
 - No app has been published as part of this work.
 
 ## Starting repository: inspection and reuse
@@ -59,7 +60,7 @@ The frontend is a static production bundle; the API is a separate Node process. 
 1. Express receives the browser request and records server receipt time.
 2. The server validates size, mode, guest ownership, selected task, and idempotency.
 3. A transaction stores the run, one learner message, and the submitted code snapshot in the run. Initial browser/validation/database events are committed with it.
-4. The worker loads the project, selected task, and recent conversation from PostgreSQL.
+4. The worker loads the project, selected task, recent conversation, the project file map, and the full text of files directly imported by the open file from PostgreSQL.
 5. Anthropic generates guidance. Only safe event summaries are exposed in the diagram.
 6. The application validates the JSON response and saves one assistant message and terminal run status in a transaction.
 7. After the browser renders that saved response, it acknowledges display. The server records that acknowledgement.
@@ -78,9 +79,10 @@ Schema: `lib/db/src/schema/sparky.ts`
 | `projects` | Guest-owned idea, title, language, level, plan source |
 | `milestones` | Ordered project milestones |
 | `tasks` | Ordered tasks, completion, concept names and relevance |
-| `drafts` | Code and question draft with save timestamp |
+| `drafts` | Legacy single code/question draft, kept in sync for recovery and older projects |
+| `project_files` | Per-workspace files: path, language, content, unique `(project_id, path)` |
 | `tutor_messages` | User/assistant messages and validated guidance |
-| `runs` | Input snapshot, idempotency hash/key, status, attempt, demo provenance |
+| `runs` | Input snapshot, open file path, idempotency hash/key, status, attempt, demo provenance |
 | `run_events` | Timestamped step records and safe summaries |
 
 The browser receives a 256-bit random `sparky_guest` cookie. It is HttpOnly, SameSite=Lax, Secure on HTTPS, scoped to `/`, and expires in 30 days. Only the token hash is stored. Every project, task, draft, run, retry, display acknowledgement, and event-stream endpoint verifies ownership against the server-derived guest.
@@ -167,6 +169,8 @@ A persisted running request older than three minutes is marked interrupted when 
 - Learner code is never executed by the application.
 - React renders responses as text, including code examples. No raw HTML/markdown injection is used.
 - Server validation bounds idea/question/code sizes, enum values, and AI output arrays/text.
+- Project files are limited to 500 per project, 100 KB per file, 2 MB per project, and 240 characters per relative path. Paths reject absolute paths, `..` traversal, Windows reserved names, and control characters.
+- The tutor receives a compact file map and only the files directly imported by the open file; unrelated file bodies are never sent.
 - Request JSON limit: 64 KB. Code limit: 30,000 characters. Question limit: 4,000 characters.
 - PostgreSQL connections time out after 5s; individual statements after 10s.
 - Public demo: 10 projects per guest; 15 tutor sends per 10 minutes per guest; two active runs per guest; 300 API requests per minute per IP/process.
@@ -240,15 +244,16 @@ No production URL is claimed here because the app has not been published.
 - Guest access is browser-bound, with no login or cross-device recovery.
 - The run worker is in-process, not a durable queue. A process restart can interrupt a request; persisted state and retry recover it rather than silently replaying it.
 - IP limiting is process-local; guest run limits use PostgreSQL. Distributed global abuse protection and account-level quotas would be needed for a larger public launch.
-- Draft recovery handles a single active editor; simultaneous tabs are not a collaborative editing system.
+- Draft recovery handles one open file at a time plus open tabs; simultaneous multi-user editing is not supported.
 - No arbitrary code execution, multiplayer editing, payments, full LMS, or production analytics.
 - The initial sample is one expense-tracker plan. Other projects need live AI.
 
 ## Main files
 
-- `artifacts/sparky/`: React frontend, workspace, tutor, editor, and trace components.
-- `artifacts/api-server/src/routes/projects.ts`: validated project/run endpoints.
+- `artifacts/sparky/`: React frontend, workspace, tutor, Monaco editor, file tree/tabs, and trace components.
+- `artifacts/api-server/src/routes/projects.ts`: validated project/run and project-file endpoints.
 - `artifacts/api-server/src/lib/run-engine.ts`: actual tutor lifecycle and bounded retries.
+- `artifacts/api-server/src/lib/file-map.ts`: deterministic file map, import resolution, starter files, and tutor context limits.
 - `artifacts/api-server/src/lib/ai.ts`: Anthropic calls and output schemas.
 - `artifacts/api-server/src/lib/store.ts`: transactions, ownership, persisted views, interrupted-run recovery.
 - `lib/api-spec/openapi.yaml`: API source of truth; regenerate clients after changes.

@@ -5,15 +5,19 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { Draft } from './draft';
+import type { FileMapEntry } from './fileMapEntry';
 import type { Message } from './message';
 import type { Milestone } from './milestone';
 import type { Project } from './project';
+import type { ProjectFile } from './projectFile';
 import type { Run } from './run';
 
 export interface Workspace {
   project: Project;
   milestones: Milestone[];
   draft: Draft;
+  files: ProjectFile[];
+  fileMap: FileMapEntry[];
   messages: Message[];
   runs: Run[];
 }
