@@ -143,6 +143,14 @@ GUEST_ONLY=1 pnpm --filter @workspace/api-server run start
 
 Admin routes return 404 in guest-only mode. Everything else (projects, drafts, files, runs, assist status) works with the guest cookie.
 
+For demos and manual testing you can make those guest sessions unlimited, so the tutor never runs out of credits:
+
+```sh
+GUEST_ONLY=1 DEMO_UNLIMITED=1 pnpm --filter @workspace/api-server run start
+```
+
+Each use still writes an `admin_free` ledger row at zero credits, so usage stays honest while the balance never drops. This only applies to guest sessions, and only while `GUEST_ONLY=1` is set; a signed-in deployment decides unlimited assist from the database role instead.
+
 If AI is absent, the server remains usable for the curated sample and persisted editing. Any attempted AI request fails with an explicit setup message. There is no hidden mock provider or prerecorded response.
 
 ### Migrations

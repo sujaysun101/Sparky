@@ -33,6 +33,15 @@ export function resolveRole(stored: unknown, email: string | null | undefined): 
   return normalizeRole(stored);
 }
 
+// Local preview only. When GUEST_ONLY=1 every request is an anonymous guest, so
+// there is no signed-in admin account to exercise unlimited assist. Setting
+// DEMO_UNLIMITED=1 makes those guest sessions unlimited too. The GUEST_ONLY
+// guard is what keeps this unreachable on a real deployment, where someone
+// signs in and the database decides the role.
+export function demoGuestUnlimited(): boolean {
+  return process.env.GUEST_ONLY === "1" && process.env.DEMO_UNLIMITED === "1";
+}
+
 export interface Plan {
   id: PlanId;
   name: string;

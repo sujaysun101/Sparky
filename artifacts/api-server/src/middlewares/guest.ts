@@ -21,6 +21,10 @@ function safeUserId(req: Request): string | null {
 }
 
 export async function guest(req: Request, res: Response, next: NextFunction) {
+  // Several routers mount this middleware, so a single request can pass through
+  // it more than once. Without this guard each pass with no cookie would mint a
+  // new guest session and set another cookie, leaving orphan rows behind.
+  if (req.owner) { next(); return; }
   try {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -90,6 +94,9 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       httpOnly: true, secure: req.secure || req.get("x-forwarded-proto") === "https",
       sameSite: "lax", maxAge: 30 * 86400000, path: "/",
     });
+    // Keep the parsed cookie in sync so any later pass in this request reuses
+    // the session instead of creating another one.
+    if (req.cookies) req.cookies.sparky_guest = token;
     req.owner = { kind: "guest", id: guestId };
     next();
   } catch (err) { next(err); }

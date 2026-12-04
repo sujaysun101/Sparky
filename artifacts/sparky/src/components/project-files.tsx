@@ -99,6 +99,7 @@ export function FileTree({
       const note = await onImport(value);
       setImportNote(note);
       setRepo("");
+      setImporting(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import that repository.");
     } finally {

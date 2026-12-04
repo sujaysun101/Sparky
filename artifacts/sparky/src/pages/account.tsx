@@ -38,7 +38,7 @@ export default function AccountPage() {
             <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Metric icon={<ShieldCheck className="h-4 w-4" />} label="Role" value={data.account.role === "admin" ? "Admin" : "User"} hint={data.account.role === "admin" ? "Full operator access" : "Learner access"} />
               <Metric icon={<Sparkles className="h-4 w-4" />} label="Plan" value={data.plan.name} hint={`$${data.plan.priceMonthlyUsd}/month`} />
-              <Metric icon={<Coins className="h-4 w-4" />} label="Credits left today" value={data.credits.unlimited ? "Unlimited" : String(data.credits.available)} hint={data.credits.unlimited ? "Admin demo account" : `${data.credits.spent} spent today`} />
+              <Metric icon={<Coins className="h-4 w-4" />} label="Credits left today" value={data.credits.unlimited ? "Unlimited" : String(data.credits.available)} hint={data.credits.unlimited ? "Demo account: never depletes" : `${data.credits.spent} spent today`} />
               <Metric icon={<Gauge className="h-4 w-4" />} label="Tutor runs (30d)" value={String(data.runs30d)} hint={`${data.generations30d} solution/generate`} />
             </section>
 

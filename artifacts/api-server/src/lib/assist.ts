@@ -7,7 +7,7 @@ import {
   decideCharge,
   type AssistMode,
 } from "./assist-policy";
-import { grantForPlan, isBootstrapAdminEmail, normalizePlan, planFor, type PlanId } from "./roles";
+import { demoGuestUnlimited, grantForPlan, isBootstrapAdminEmail, normalizePlan, planFor, type PlanId } from "./roles";
 
 // Accounting is per identity, not per workspace: signing out of a workspace
 // must not reset a daily budget. A guest session or a signed-in user is the
@@ -57,9 +57,11 @@ export async function assistStatus(scope: AssistScope, client: PoolClient | null
     const plan = planFor(planId);
     const grant = grantForPlan(planId, ageDays);
     // Operator and demo accounts never run out of assist credits. The ledger
-    // still records every use so usage reporting stays truthful.
-    const unlimited = scope.kind === "user" && Boolean(account?.role === "admin" || isBootstrapAdminEmail(account?.email));
-    const totals = (await rows<{ earned: number; net_spent: number; free_hints: number }>(
+    // still records every use so usage reporting stays truthful. The guest case
+    // only applies to the local preview, never to a signed-in deployment.
+    const unlimited = scope.kind === "user"
+      ? Boolean(account?.role === "admin" || isBootstrapAdminEmail(account?.email))
+      : demoGuestUnlimited();    const totals = (await rows<{ earned: number; net_spent: number; free_hints: number }>(
       client,
       `SELECT
          COALESCE(SUM(credits) FILTER (WHERE action='earn'), 0)::int AS earned,

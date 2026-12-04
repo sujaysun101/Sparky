@@ -174,7 +174,7 @@ export function TutorPanel({
           <p data-testid="status-assist-balance" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground" role="status">
             <Coins className="h-3 w-3 shrink-0" aria-hidden />
             {assist.unlimited ? (
-              <span><strong className="font-semibold text-foreground">Unlimited</strong> assist (admin demo)</span>
+              <span><strong className="font-semibold text-foreground">Unlimited</strong> assist (demo account)</span>
             ) : (
               <span><strong className="font-semibold text-foreground tabular-nums">{assist.available}</strong> assist credits left today</span>
             )}

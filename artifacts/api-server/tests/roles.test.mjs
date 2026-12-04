@@ -5,6 +5,7 @@ import {
   DEFAULT_PLAN,
   DEFAULT_ROLE,
   PLANS,
+  demoGuestUnlimited,
   grantForPlan,
   isBootstrapAdminEmail,
   normalizePlan,
@@ -71,4 +72,31 @@ test("project limits are exclusive at the plan boundary", () => {
   assert.equal(planAllowsProject("free", limit - 1), true);
   assert.equal(planAllowsProject("free", limit), false);
   assert.equal(planAllowsProject("team", limit), true);
+});
+
+test("guest unlimited credits require both the preview and the demo flag", () => {
+  const saved = { guestOnly: process.env.GUEST_ONLY, demo: process.env.DEMO_UNLIMITED };
+  const restore = () => {
+    if (saved.guestOnly === undefined) delete process.env.GUEST_ONLY;
+    else process.env.GUEST_ONLY = saved.guestOnly;
+    if (saved.demo === undefined) delete process.env.DEMO_UNLIMITED;
+    else process.env.DEMO_UNLIMITED = saved.demo;
+  };
+  try {
+    delete process.env.GUEST_ONLY;
+    delete process.env.DEMO_UNLIMITED;
+    assert.equal(demoGuestUnlimited(), false);
+
+    // A demo flag alone must never grant credits on a real deployment.
+    process.env.DEMO_UNLIMITED = "1";
+    assert.equal(demoGuestUnlimited(), false);
+
+    process.env.GUEST_ONLY = "1";
+    assert.equal(demoGuestUnlimited(), true);
+
+    process.env.DEMO_UNLIMITED = "0";
+    assert.equal(demoGuestUnlimited(), false);
+  } finally {
+    restore();
+  }
 });
