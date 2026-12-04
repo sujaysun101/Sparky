@@ -17,6 +17,8 @@ import {
   useCreateProjectFile,
   useUpdateProjectFile,
   useDeleteProjectFile,
+  useGetAssistStatus,
+  getGetAssistStatusQueryKey,
   type Run,
   type RunInputMode,
   type Workspace,
@@ -45,6 +47,8 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const qc = useQueryClient();
   const wsKey = getGetWorkspaceQueryKey(projectId);
   const ws = useGetWorkspace(projectId, { query: { enabled: !!projectId, queryKey: wsKey } });
+  const assistKey = getGetAssistStatusQueryKey();
+  const assist = useGetAssistStatus({ query: { queryKey: assistKey, enabled: !!projectId } });
   const saveDraft = useSaveDraft();
   const updateTask = useUpdateTask();
   const startRun = useStartRun();
@@ -358,6 +362,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
     handled.current.add(tag);
     qc.invalidateQueries({ queryKey: getGetWorkspaceQueryKey(projectId) });
     qc.invalidateQueries({ queryKey: getListProjectsQueryKey() });
+    qc.invalidateQueries({ queryKey: assistKey });
     if (lastSend.current?.runId === run.id) {
       setSending(false);
       if (run.status === "completed") {
@@ -397,6 +402,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
       const r = await retryRun.mutateAsync({ runId: id });
       qc.setQueryData(getGetRunQueryKey(r.id), r);
       setSelRun(r.id);
+      qc.invalidateQueries({ queryKey: assistKey });
       if (lastSend.current?.runId === r.id) setSending(true);
       setFailedRunId(null);
     } catch (e) {
@@ -423,9 +429,11 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
       qc.setQueryData(getGetRunQueryKey(r.id), r);
       setSelRun(r.id);
       qc.invalidateQueries({ queryKey: getGetWorkspaceQueryKey(projectId) });
+      qc.invalidateQueries({ queryKey: assistKey });
     } catch (e) {
       setSending(false);
-      setSendError(`Couldn't reach the tutor: ${errMsg(e)}.`);
+      const status = (e as { status?: number }).status;
+      setSendError(status === 402 || status === 403 ? errMsg(e) : `Couldn't reach the tutor: ${errMsg(e)}.`);
     }
   }
 
@@ -611,6 +619,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
             onRendered={onRendered}
             currentTaskTitle={currentTask?.title}
             draftLength={code.length}
+            assist={assist.data ?? null}
             onApplyCode={applyCodeExample}
           />
         </div>

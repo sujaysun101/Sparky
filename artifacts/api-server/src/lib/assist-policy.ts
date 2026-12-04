@@ -40,6 +40,46 @@ export function grantForAccountAgeDays(ageDays: number): number {
   return ageDays < 1 ? DAY_ONE_GRANT : DAILY_GRANT;
 }
 
+export const MODE_LABELS: Record<AssistMode, string> = {
+  hint: "A hint",
+  explain: "An explanation",
+  solution: "The full solution",
+  generate: "Code generation",
+};
+
+export type ChargeAction = AssistMode | "hint_free";
+
+export interface ChargeDecision {
+  ok: boolean;
+  action: ChargeAction;
+  credits: number;
+  message: string;
+}
+
+// A free hint is the floor under an exhausted pool, never a discount on a
+// full pool. It only applies to hints, so a learner can always get unstuck.
+export function freeHintAllowed(mode: AssistMode, available: number, freeHintsRemaining: number): boolean {
+  return mode === "hint" && available < creditsFor("hint") && freeHintsRemaining > 0;
+}
+
+// One deterministic decision used by the server and covered by unit tests.
+export function decideCharge(input: { mode: AssistMode; available: number; freeHintsRemaining: number }): ChargeDecision {
+  const cost = creditsFor(input.mode);
+  if (input.available >= cost) {
+    return { ok: true, action: input.mode, credits: cost, message: "" };
+  }
+  if (freeHintAllowed(input.mode, input.available, input.freeHintsRemaining)) {
+    return { ok: true, action: "hint_free", credits: 0, message: "" };
+  }
+  const usedFree = input.mode === "hint" ? ` All ${FREE_HINTS_AT_FLOOR} free hints for today are used.` : "";
+  return {
+    ok: false,
+    action: input.mode,
+    credits: 0,
+    message: `You have ${Math.max(0, input.available)} assist credits left today. ${MODE_LABELS[input.mode]} costs ${cost}.${usedFree} Credits reset at midnight UTC; hints are the cheapest way to keep going.`,
+  };
+}
+
 // No rollover. A day's pool is the grant plus credits earned today, capped at
 // DAILY_CAP, minus what was spent today. Never negative.
 export function dailyAvailable(input: { grant: number; earned: number; spent: number }): number {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Message, Guidance, RunInputMode } from "@workspace/api-client-react";
-import { Send, Lightbulb, BookOpen, KeyRound, ShieldAlert, AlertTriangle, RotateCw, MessageSquare, CornerDownLeft, Replace, ChevronDown, Check, Wand2 } from "lucide-react";
+import type { Message, Guidance, RunInputMode, AssistStatus } from "@workspace/api-client-react";
+import { Send, Lightbulb, BookOpen, KeyRound, ShieldAlert, AlertTriangle, RotateCw, MessageSquare, CornerDownLeft, Replace, ChevronDown, Check, Wand2, Coins } from "lucide-react";
 
 const MODES: { id: RunInputMode; label: string; icon: typeof Send; desc: string }[] = [
   { id: "hint", label: "Hint", icon: Lightbulb, desc: "A nudge, no answer" },
@@ -104,6 +104,7 @@ export function TutorPanel({
   onRendered,
   currentTaskTitle,
   draftLength,
+  assist,
   onApplyCode,
 }: {
   messages: Message[];
@@ -121,6 +122,7 @@ export function TutorPanel({
   onRendered: (runIds: string[]) => void;
   currentTaskTitle?: string;
   draftLength: number;
+  assist: AssistStatus | null;
   onApplyCode: (code: string, action: "insert" | "replace") => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
@@ -168,6 +170,15 @@ export function TutorPanel({
           Every question includes your current editor draft
           <span className="ml-auto font-mono tabular-nums">{draftLength.toLocaleString()} chars</span>
         </p>
+        {assist && (
+          <p data-testid="status-assist-balance" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground" role="status">
+            <Coins className="h-3 w-3 shrink-0" aria-hidden />
+            <span><strong className="font-semibold text-foreground tabular-nums">{assist.available}</strong> assist credits left today</span>
+            {assist.freeHintsRemaining > 0 && (
+              <span className="ml-auto font-mono tabular-nums text-chart-4">{assist.freeHintsRemaining} free hint{assist.freeHintsRemaining === 1 ? "" : "s"}</span>
+            )}
+          </p>
+        )}
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4" aria-live="polite">
         {messages.length === 0 ? (
@@ -268,7 +279,7 @@ export function TutorPanel({
                         <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${m.id === "solution" ? "text-primary" : "text-muted-foreground"}`} aria-hidden />
                         <span className="min-w-0 flex-1">
                           <span className="block text-xs font-semibold text-foreground">{m.label}</span>
-                          <span className="block text-[11px] text-muted-foreground">{m.desc}</span>
+                          <span className="block text-[11px] text-muted-foreground">{m.desc}{assist ? ` · ${assist.costs[m.id]} cr` : ""}</span>
                         </span>
                         {selected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />}
                       </button>

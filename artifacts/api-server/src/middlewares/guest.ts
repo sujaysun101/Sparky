@@ -9,6 +9,16 @@ declare global {
   namespace Express { interface Request { owner: ProjectOwner } }
 }
 const buckets = new Map<string, { count: number; reset: number }>();
+
+// Guest-only previews do not mount clerkMiddleware, so getAuth would throw.
+function safeUserId(req: Request): string | null {
+  try {
+    return getAuth(req).userId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function guest(req: Request, res: Response, next: NextFunction) {
   try {
     res.setHeader("Cache-Control", "no-store");
@@ -28,7 +38,7 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       bucket.count++;
       if (bucket.count > 300) throw new HttpError(429, "Too many requests. Please wait a minute.");
     } else buckets.set(ip, { count: 1, reset: now + 60000 });
-    const userId = getAuth(req).userId;
+    const userId = safeUserId(req);
     const isAdmin = await checkIsAdmin(userId);
     const controls = await getSiteControls();
     if (controls.maintenanceMode && !isAdmin && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {

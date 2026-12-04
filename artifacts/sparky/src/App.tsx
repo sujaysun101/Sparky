@@ -22,10 +22,14 @@ import {
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
-const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
-);
+// Local guest preview: run the app without a Clerk instance. Off in production.
+const guestOnly = import.meta.env.VITE_GUEST_ONLY === '1';
+const clerkPubKey = guestOnly
+  ? ''
+  : publishableKeyFromHost(
+      window.location.hostname,
+      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+    );
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 
 function stripBase(path: string): string {
@@ -34,7 +38,7 @@ function stripBase(path: string): string {
     : path;
 }
 
-if (!clerkPubKey) {
+if (!clerkPubKey && !guestOnly) {
   throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY.');
 }
 
@@ -96,7 +100,18 @@ function Router() {
 
   let routeKey = path;
   let page = <NotFound />;
-  if (path === '/') {
+  if (guestOnly) {
+    if (path === '/') {
+      routeKey = 'home';
+      page = <Home />;
+    } else if (projectMatch) {
+      routeKey = `project:${projectMatch[1]}`;
+      page = <WorkspacePage projectIdOverride={projectMatch[1]} />;
+    } else if (path === '/workspace') {
+      routeKey = 'workspace';
+      page = <Redirect to="/" />;
+    }
+  } else if (path === '/') {
     routeKey = 'home';
     page = <HomeRedirect />;
   } else if (path === '/workspace') {
@@ -312,9 +327,13 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <WouterRouter base={basePath}>
-            <ClerkErrorBoundary>
-              <ClerkProviderWithRoutes />
-            </ClerkErrorBoundary>
+            {guestOnly ? (
+              <Router />
+            ) : (
+              <ClerkErrorBoundary>
+                <ClerkProviderWithRoutes />
+              </ClerkErrorBoundary>
+            )}
           </WouterRouter>
           <Toaster />
         </TooltipProvider>

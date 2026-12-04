@@ -20,6 +20,8 @@ import { errMsg } from "@/lib/sparky";
 const SAMPLE_IDEA =
   "An expense tracker where I can add expenses with an amount, category and date, see a running total, and filter by category.";
 
+const guestPreview = import.meta.env.VITE_GUEST_ONLY === '1';
+
 export default function Home({ accountMode = false }: { accountMode?: boolean }) {
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
@@ -65,7 +67,12 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
         <Logo />
         <div className="flex items-center gap-2.5">
           <SettingsControls />
-          {accountMode ? (
+          {guestPreview ? (
+            <span className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
+              Local guest preview
+            </span>
+          ) : accountMode ? (
             <div className="flex items-center gap-3">
               <span className="hidden items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden />

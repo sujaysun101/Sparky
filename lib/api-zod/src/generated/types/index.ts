@@ -5,6 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './assistStatus';
+export * from './assistStatusCosts';
+export * from './assistStatusScopeKind';
 export * from './concept';
 export * from './draft';
 export * from './draftInput';

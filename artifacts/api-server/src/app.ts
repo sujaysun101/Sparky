@@ -12,6 +12,8 @@ import { CLERK_PROXY_PATH, clerkProxyMiddleware, getClerkProxyHost } from "./mid
 
 const app: Express = express();
 app.set("trust proxy", 1);
+// Local guest preview: skip Clerk entirely. Mirrors VITE_GUEST_ONLY on the web build.
+const guestOnly = process.env.GUEST_ONLY === "1";
 
 app.use(
   pinoHttp({
@@ -35,12 +37,14 @@ app.use(
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 app.use(cookieParser());
 app.use(express.json({ limit: "64kb" }));
-app.use(clerkMiddleware((req) => ({
-  publishableKey: publishableKeyFromHost(
-    getClerkProxyHost(req) ?? "",
-    process.env.CLERK_PUBLISHABLE_KEY,
-  ),
-})));
+if (!guestOnly) {
+  app.use(clerkMiddleware((req) => ({
+    publishableKey: publishableKeyFromHost(
+      getClerkProxyHost(req) ?? "",
+      process.env.CLERK_PUBLISHABLE_KEY,
+    ),
+  })));
+}
 
 app.use("/api", router);
 

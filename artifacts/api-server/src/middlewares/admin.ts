@@ -26,6 +26,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   try {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (process.env.GUEST_ONLY === "1") throw new HttpError(404, "Not found.");
     const auth = getAuth(req);
     const ok = await checkIsAdmin(auth.userId);
     if (!ok) {

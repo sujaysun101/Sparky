@@ -707,3 +707,21 @@ export const StreamRunParams = zod.object({
 export const StreamRunResponse = zod.unknown()
 
 
+export const GetAssistStatusResponse = zod.object({
+  "scopeKind": zod.enum(['guest', 'user']),
+  "grant": zod.number().int(),
+  "earned": zod.number().int(),
+  "spent": zod.number().int(),
+  "available": zod.number().int(),
+  "dailyCap": zod.number().int(),
+  "freeHintsRemaining": zod.number().int(),
+  "freeHintsPerDay": zod.number().int(),
+  "costs": zod.object({
+  "hint": zod.number().int(),
+  "explain": zod.number().int(),
+  "solution": zod.number().int(),
+  "generate": zod.number().int()
+})
+})
+
+

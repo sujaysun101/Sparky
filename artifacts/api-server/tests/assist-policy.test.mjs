@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 import {
   ASSIST_COSTS,
   DAILY_CAP,
+  FREE_HINTS_AT_FLOOR,
   MAX_GENERATION_LINES,
   canGenerate,
   capCodeLines,
   countLines,
   creditsFor,
   dailyAvailable,
+  decideCharge,
   enforceGuidanceCaps,
+  freeHintAllowed,
   frictionTier,
   grantForAccountAgeDays,
   hasMeaningfulAttempt,
@@ -126,4 +129,37 @@ test("over-long fenced blocks in prose are truncated outside solution mode", () 
 test("line capping is strict about the maximum", () => {
   const capped = capCodeLines("a\nb\nc", 2);
   assert.equal(countLines(capped), 2);
+});
+
+test("a funded pool charges the listed price", () => {
+  const explain = decideCharge({ mode: "explain", available: 100, freeHintsRemaining: 5 });
+  assert.equal(explain.ok, true);
+  assert.equal(explain.action, "explain");
+  assert.equal(explain.credits, 3);
+  const generate = decideCharge({ mode: "generate", available: 2, freeHintsRemaining: 5 });
+  assert.equal(generate.ok, true);
+  assert.equal(generate.credits, 2);
+});
+
+test("an exhausted pool falls back to a free hint before denying", () => {
+  const free = decideCharge({ mode: "hint", available: 0, freeHintsRemaining: 1 });
+  assert.equal(free.ok, true);
+  assert.equal(free.action, "hint_free");
+  assert.equal(free.credits, 0);
+  assert.equal(freeHintAllowed("hint", 0, 1), true);
+  assert.equal(freeHintAllowed("hint", 1, 1), false);
+  assert.equal(freeHintAllowed("explain", 0, 5), false);
+});
+
+test("free hints do not rescue a paid mode", () => {
+  const denied = decideCharge({ mode: "solution", available: 0, freeHintsRemaining: 5 });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.credits, 0);
+  assert.match(denied.message, /full solution costs 10/);
+});
+
+test("the denial names the free-hint floor when hints are exhausted", () => {
+  const denied = decideCharge({ mode: "hint", available: 0, freeHintsRemaining: 0 });
+  assert.equal(denied.ok, false);
+  assert.match(denied.message, new RegExp(`All ${FREE_HINTS_AT_FLOOR} free hints`));
 });

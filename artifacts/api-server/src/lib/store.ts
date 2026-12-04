@@ -85,11 +85,29 @@ export async function ownedRun(runId: string, owner: ProjectOwner) {
 export async function recoverInterrupted(projectId: string) {
   await transaction(async c => {
     const stale = await c.query(
-      "UPDATE runs SET status='interrupted', error='This request was interrupted. Your message and code are safe. Retry this run.',updated_at=now() WHERE project_id=$1 AND status='running' AND updated_at < now()-interval '3 minutes' RETURNING id",
+      "UPDATE runs SET status='interrupted', error='This request was interrupted. Your message and code are safe. Retry this run.',updated_at=now() WHERE project_id=$1 AND status='running' AND updated_at < now()-interval '3 minutes' RETURNING id,attempt",
       [projectId],
     );
     for (const row of stale.rows) {
       await c.query("UPDATE run_events SET status='failed', ended_at=now(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (now()-started_at))*1000)::integer,summary='The server stopped before this step finished. Retry the run.' WHERE run_id=$1 AND status IN ('running','retrying')", [row.id]);
+    }
+    // A crashed worker never delivered help, so its reservation is returned.
+    // to_regclass keeps recovery working on a database that predates the ledger.
+    const hasLedger = (await c.query("SELECT to_regclass('assist_ledger') IS NOT NULL AS ok")).rows[0]?.ok;
+    if (!hasLedger) return;
+    for (const row of stale.rows) {
+      const charge = (await c.query(
+        `SELECT scope_kind,scope_id,credits FROM assist_ledger
+         WHERE run_id=$1 AND attempt=$2 AND action IN ('hint','explain','solution','generate') AND credits>0
+         ORDER BY created_at DESC LIMIT 1`,
+        [row.id, row.attempt],
+      )).rows[0];
+      if (!charge) continue;
+      await c.query(
+        `INSERT INTO assist_ledger (id,scope_kind,scope_id,run_id,attempt,action,credits,metadata)
+         VALUES ($1,$2,$3,$4,$5,'refund',$6,$7) ON CONFLICT DO NOTHING`,
+        [uid(), charge.scope_kind, charge.scope_id, row.id, row.attempt, -charge.credits, JSON.stringify({ reason: "interrupted" })],
+      );
     }
   });
 }

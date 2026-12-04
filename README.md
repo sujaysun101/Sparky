@@ -116,13 +116,29 @@ Do not start a competing server at the workspace root. Artifact workflows provid
 
 | Name | Required? | Use |
 |---|---|---|
-| `DATABASE_URL` | Yes | Replit-provided PostgreSQL connection; server only |
-| `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` | For live AI | Provisioned by Replit AI Integrations |
-| `AI_INTEGRATIONS_ANTHROPIC_API_KEY` | For live AI | Provisioned by Replit AI Integrations; never sent to browser |
-| `ANTHROPIC_MODEL` | Optional | Defaults to `claude-haiku-4-5`; must be a supported integration model |
+| `DATABASE_URL` | Yes | PostgreSQL connection; server only |
+| `GEMINI_API_KEY` | For live AI | Server-side Gemini key; never sent to browser |
+| `GEMINI_MODEL` | Optional | Defaults to `gemini-4-hydrogen` |
+| `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | For accounts | Clerk instance; guests work without them on the API, but the web build needs a publishable key unless `VITE_GUEST_ONLY=1` |
 | `PORT`, `BASE_PATH` | Per service | Supplied by artifact workflows |
 
-**No personal Anthropic key is required.** This app uses Replit AI Integrations, with usage billed to Replit credits. The integration is provisioned in this project. For a fresh project or fork, enable the managed Anthropic integration and complete any verification requested by Replit. Do not paste credentials into chat or source files.
+**No personal Anthropic key is required.** The provider is Gemini. For a fresh project or fork, set `GEMINI_API_KEY`. Do not paste credentials into chat or source files.
+
+### Local guest preview
+
+The web build normally requires a Clerk publishable key and throws without one. For a local UI preview with no auth provider, build with `VITE_GUEST_ONLY=1`:
+
+```sh
+PORT=3000 BASE_PATH=/ VITE_GUEST_ONLY=1 pnpm --filter @workspace/sparky run build
+```
+
+That build renders the guest home page and the guest workspace only. Sign-in, sign-up, and team workspaces are hidden or redirect home. Start the API with `GUEST_ONLY=1` too, so Clerk middleware is not mounted and no auth provider is contacted:
+
+```sh
+GUEST_ONLY=1 pnpm --filter @workspace/api-server run start
+```
+
+Admin routes return 404 in guest-only mode. Everything else (projects, drafts, files, runs, assist status) works with the guest cookie.
 
 If AI is absent, the server remains usable for the curated sample and persisted editing. Any attempted AI request fails with an explicit setup message. There is no hidden mock provider or prerecorded response.
 
@@ -166,7 +182,7 @@ Edits are backed up in localStorage immediately and saved after a short debounce
 
 ### Interrupted requests
 
-A persisted running request older than three minutes is marked interrupted when its workspace, run, or stream is read. Active step events are closed as failed, with a retry instruction. This avoids claiming an abandoned worker is still running forever. Recovery is observation-driven, not an always-on job scheduler.
+A persisted running request older than three minutes is marked interrupted when its workspace, run, or stream is read. Active step events are closed as failed, with a retry instruction. This avoids claiming an abandoned worker is still running forever. Recovery is observation-driven, not an always-on job scheduler. If the interrupted run had reserved credits, recovery inserts a refund row at the same attempt so the budget is returned.
 
 ## Safety and limits
 
@@ -182,6 +198,9 @@ A persisted running request older than three minutes is marked interrupted when 
 - Prompts, submitted code, credentials, and cookies are excluded from trace summaries and application error logs. Input code/messages are private persisted application data, not public trace output.
 - Hint and explain responses omit the dedicated code-example field. Solution and generate are the only modes allowed to return code. Explain output is post-checked: fenced blocks longer than 5 lines are truncated server-side, and generated code is capped at 15 lines or one function. A semantic guarantee about arbitrary natural-language AI output is not possible; all guidance is labeled as needing verification.
 - Solution and generation require a server-verified attempt: at least 12 non-whitespace characters of learner code beyond the comment-stripped starter scaffold. Hints and explanations are never gated.
+- Assist credits are reserved in the same transaction that creates a run and refunded on a terminal failure. A request that cannot be paid for is rejected with 402 before any run or learner message is committed. The balance is derived from the append-only ledger for the guest session or signed-in user, so signing out of a workspace cannot reset it.
+- Daily pool: `min(150, grant + earned today) - net spent today`, where net spent offsets refunds. The first-day grant is 40 credits and later days are 100. No rollover. Hints cost 1, explanations 3, generation 2, and a full solution 10. When the pool is exhausted, up to 5 hints per day remain free and are logged at 0 credits.
+- The credit day is UTC midnight. Costs are charged at enqueue, not on delivery, so a failed attempt is refunded explicitly rather than silently forgiven.
 
 ## Tests and verification
 
@@ -213,7 +232,7 @@ Recorded checks:
 - Browser-interactive workspace/autosave/diagram behavior has **not** been end-to-end tested. The API checks and frontend state review do not substitute for that.
 - Live custom-plan generation, successful real tutoring after a controlled simulated failure, same-run recovery without duplicate messages, and duplicate-safe display acknowledgement passed.
 - Browser-based tutoring interactions, a real external provider outage, malformed provider response handling against a live provider, and pedagogical quality across varied projects remain unverified. The automated display acknowledgement checks the endpoint, not actual browser paint.
-- 16 guardrail policy unit tests (attempt gate, credits, output caps, reliance tiers) and 4 concept-key tests pass. Typecheck passes. The new attempt gate and caps have not been exercised against a live database or browser.
+- 16 guardrail policy unit tests (attempt gate, credits, charge decisions, output caps, reliance tiers) and 4 concept-key tests pass, 27 total with the file-map and workspace-access suites. Typecheck passes. The attempt gate, caps, and ledger have not been exercised against a live database or browser.
 
 Tests use independent guest sessions and communicate through the shared proxy at `http://localhost:80/api`. Their projects do not appear in another visitor's session.
 
@@ -252,7 +271,7 @@ No production URL is claimed here because the app has not been published.
 - IP limiting is process-local; guest run limits use PostgreSQL. Distributed global abuse protection and account-level quotas would be needed for a larger public launch.
 - Draft recovery handles one open file at a time plus open tabs; simultaneous multi-user editing is not supported.
 - No arbitrary code execution, multiplayer editing, payments, full LMS, or production analytics.
-- The assist ledger and assisted-debt tables exist, but credit debits are not wired into the run route yet. Guardrails currently enforce the attempt gate and output caps. Budget enforcement, provenance, friction tiers, courses, and the code sandbox are not built.
+- The assist ledger now rations runs: credits are reserved at enqueue, refunded on terminal failure, and shown in the tutor header. Reliance tracking, provenance by diff, friction tiers, courses, and the code sandbox are not built. The assisted-debt table exists but nothing writes to it yet.
 - The initial sample is one expense-tracker plan. Other projects need live AI.
 
 ## Main files

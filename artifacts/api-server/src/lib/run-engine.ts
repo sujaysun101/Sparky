@@ -5,6 +5,7 @@ import { decryptText, encryptJson, encryptText } from "./crypto";
 import { recordActivity } from "./site-controls";
 import { buildTutorContext } from "./file-map";
 import { enforceGuidanceCaps, isAssistMode } from "./assist-policy";
+import { refundAssist } from "./assist";
 
 export const workerId = uid();
 const active = new Set<string>();
@@ -146,6 +147,8 @@ async function processRun(runId: string, simulate: boolean) {
     } catch {
       logger.error({ runId, category: "database_unavailable" }, "Unable to persist terminal run state; stale-run recovery will mark it interrupted");
     }
+    // A failed attempt did not deliver help, so its reservation is returned.
+    await refundAssist(runId, attempt);
     await recordActivity({
       actorKind: "system",
       actorRawId: runId,

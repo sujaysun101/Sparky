@@ -8,6 +8,33 @@ export interface HealthStatus {
   status: string;
 }
 
+export type AssistStatusScopeKind = typeof AssistStatusScopeKind[keyof typeof AssistStatusScopeKind];
+
+
+export const AssistStatusScopeKind = {
+  guest: 'guest',
+  user: 'user',
+} as const;
+
+export type AssistStatusCosts = {
+  hint: number;
+  explain: number;
+  solution: number;
+  generate: number;
+};
+
+export interface AssistStatus {
+  scopeKind: AssistStatusScopeKind;
+  grant: number;
+  earned: number;
+  spent: number;
+  available: number;
+  dailyCap: number;
+  freeHintsRemaining: number;
+  freeHintsPerDay: number;
+  costs: AssistStatusCosts;
+}
+
 export interface Concept {
   name: string;
   why: string;

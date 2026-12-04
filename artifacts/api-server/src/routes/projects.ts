@@ -16,7 +16,8 @@ import {
   MAX_PROJECT_BYTES,
 } from "../lib/file-map";
 import { conceptSlug, normalizeConceptName } from "../lib/concepts";
-import { hasMeaningfulAttempt } from "../lib/assist-policy";
+import { hasMeaningfulAttempt, isAssistMode } from "../lib/assist-policy";
+import { reserveAssist } from "../lib/assist";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -337,6 +338,13 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
     const runId = uid();
     await c.query("INSERT INTO runs (id,project_id,idempotency_key,input_hash,question,code,mode,task_id,open_path,simulated,worker_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
       [runId, projectId, input.idempotencyKey, hash, encryptText(input.question), encryptText(input.code), input.mode, input.taskId ?? null, openPath, input.simulateFailure ?? false, workerId]);
+    // Charge inside the run transaction so a denial leaves no orphan run.
+    await reserveAssist(c, {
+      scope: { kind: req.owner.kind, id: req.owner.id },
+      runId,
+      attempt: 1,
+      mode: input.mode,
+    });
     await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content) VALUES ($1,$2,$3,'user',$4)", [uid(), projectId, runId, encryptText(input.question)]);
     const finished = new Date();
     for (const e of [
@@ -379,6 +387,13 @@ router.post("/runs/:runId/retry", async (req, res): Promise<void> => {
     const other = (await c.query(`SELECT r.id FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.status='running' AND r.updated_at>now()-interval '3 minutes'`, [scopeId])).rows;
     if (other.length >= 2) throw new HttpError(429, "Please wait for a running request to finish.");
     await c.query("UPDATE runs SET status='running',error=NULL,attempt=attempt+1,worker_id=$2,updated_at=now() WHERE id=$1", [id, workerId]);
+    // Each retry is a new attempt and a new charge. A failed attempt is refunded.
+    await reserveAssist(c, {
+      scope: { kind: req.owner.kind, id: req.owner.id },
+      runId: id,
+      attempt: run.attempt + 1,
+      mode: isAssistMode(run.mode) ? run.mode : "hint",
+    });
     return true;
   });
   if (shouldLaunch) launchRun(id, false);

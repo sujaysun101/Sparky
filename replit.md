@@ -25,7 +25,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 ## Where things live
 
 - Frontend: `artifacts/sparky/src`
-- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/assist-policy.ts`, `lib/concepts.ts`, `lib/ai.ts`, `lib/store.ts`
+- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/assist-policy.ts`, `lib/assist.ts`, `lib/concepts.ts`, `lib/ai.ts`, `lib/store.ts`
 - Database: `lib/db/src/schema/sparky.ts`; migrations in `lib/db/drizzle`
 - Contract: `lib/api-spec/openapi.yaml`
 - Complete setup, demo script, security, and verification limitations: `README.md`
@@ -40,6 +40,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 - Enforce guardrails server-side, never in the client. **Why:** client limits are decoration; the proxy is the only trusted boundary.
 - Gate solution and generation behind a server-verified attempt, and post-check provider output for caps. **Why:** asking the model nicely is not a guarantee.
 - Give concepts a stable slug identity before mastery, debt, or courses reference them. **Why:** free-text concept names cannot be joined or tracked across projects.
+- Derive the credit balance from an append-only ledger scoped to the guest session or user, and reserve inside the run transaction. **Why:** a mutable total can drift, and a workspace-scoped budget would reset on logout. Refunds are explicit rows, not deletions.
 
 ## Product
 
@@ -54,10 +55,11 @@ Project onboarding, expense-tracker sample, AI-generated custom plans, task conc
 
 ## Gotchas
 
-- Managed Anthropic is provisioned. Live server acceptance checks pass, including custom plans and real tutoring after simulated failure; browser-interactive checks remain outstanding.
-- Replit AI Integrations for Anthropic bills usage to Replit credits, without a personal API key.
+- The AI provider is Gemini, server-side only, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`. Provider calls time out at 45 seconds so a hung request fails the run and refunds its reservation instead of holding a credit.
+- Live provider success is not yet demonstrated end to end; the request path, attempt gate, caps, ledger charge, refund, and guest UI were verified against a local temporary PostgreSQL cluster.
+- Local preview without a Clerk instance: build the web with `VITE_GUEST_ONLY=1` and start the API with `GUEST_ONLY=1`. That skips Clerk middleware, hides sign-in, and 404s admin routes. A syntactically valid dummy Clerk key is no longer required in that mode.
 - Migrations apply to development through Drizzle and to managed production through Publish; never add startup DDL.
-- The concept, assist-ledger, and assisted-debt tables require `pnpm --filter @workspace/db run push` before they exist in a database. Concept linking is best-effort so project creation still works before the push. Credit debits are not wired yet; only the attempt gate and output caps enforce today.
+- The concept, assist-ledger, and assisted-debt tables require `pnpm --filter @workspace/db run push` before they exist in a database. Concept linking is best-effort so project creation still works before the push, but credit reservation fails closed with a 503 until the ledger exists. Credits are reserved at enqueue, refunded on terminal failure, and shown in the tutor header.
 - Production configuration belongs to each artifact; do not create replacement workflows.
 
 ## Pointers

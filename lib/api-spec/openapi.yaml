@@ -307,6 +307,15 @@ paths:
           content:
             text/event-stream:
               schema: {type: string}
+  /assist/status:
+    get:
+      operationId: getAssistStatus
+      responses:
+        "200":
+          description: Today's derived assist balance for this identity
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistStatus"}
 components:
   schemas:
     HealthStatus:
@@ -314,6 +323,26 @@ components:
       required: [status]
       properties:
         status: {type: string}
+    AssistStatus:
+      type: object
+      required: [scopeKind, grant, earned, spent, available, dailyCap, freeHintsRemaining, freeHintsPerDay, costs]
+      properties:
+        scopeKind: {type: string, enum: [guest, user]}
+        grant: {type: integer}
+        earned: {type: integer}
+        spent: {type: integer}
+        available: {type: integer}
+        dailyCap: {type: integer}
+        freeHintsRemaining: {type: integer}
+        freeHintsPerDay: {type: integer}
+        costs:
+          type: object
+          required: [hint, explain, solution, generate]
+          properties:
+            hint: {type: integer}
+            explain: {type: integer}
+            solution: {type: integer}
+            generate: {type: integer}
     Concept:
       type: object
       required: [name, why]
