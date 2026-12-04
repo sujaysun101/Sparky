@@ -14,7 +14,6 @@ import { UserButton } from "@clerk/react";
 import { ArrowRight, Sparkles, Receipt, AlertTriangle, RotateCw, FolderOpen, Loader2, ShieldCheck, BookOpen, Users, LockKeyhole, Clock3 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProjectWorkspaceMove, WorkspaceControls } from "@/components/workspace-controls";
-import { SettingsControls } from "@/components/settings-modal";
 import { errMsg } from "@/lib/sparky";
 
 const SAMPLE_IDEA =
@@ -66,7 +65,6 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
       <header className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-5 sm:px-8">
         <Logo />
         <div className="flex items-center gap-2.5">
-          <SettingsControls />
           {guestPreview ? (
             <span className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-medium text-muted-foreground">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
@@ -106,7 +104,7 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
           {!accountMode && (
             <button
               type="button"
-              onClick={() => void submit(true)}
+              onClick={() => guestPreview ? setLocation("/workspace") : void submit(true)}
               disabled={create.isPending}
               data-testid="link-continue-guest"
               className="focus-ring mt-7 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-[0_12px_24px_-14px_hsl(var(--primary))] transition-transform hover:-translate-y-0.5 disabled:opacity-60"
@@ -117,7 +115,8 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
                 </>
               ) : (
                 <>
-                  Try a project as a guest <ArrowRight className="h-4 w-4" aria-hidden />
+                  {(guestPreview && (projects.data?.length ?? 0) > 0) ? "Open your workspace" : "Try a project as a guest"}{" "}
+                  <ArrowRight className="h-4 w-4" aria-hidden />
                 </>
               )}
             </button>

@@ -8,6 +8,7 @@ import NotFound from '@/pages/not-found';
 import Home, { Logo } from '@/pages/home';
 import WorkspaceDashboard from '@/pages/dashboard';
 import WorkspacePage from '@/pages/workspace';
+import GuestWorkspacePage from '@/pages/guest-workspace';
 import InvitePage from '@/pages/invite';
 import AdminPage from '@/pages/admin';
 import PricingPage from '@/pages/pricing';
@@ -111,7 +112,7 @@ function Router() {
       page = <WorkspacePage projectIdOverride={projectMatch[1]} />;
     } else if (path === '/workspace') {
       routeKey = 'workspace';
-      page = <Redirect to="/" />;
+      page = <GuestWorkspacePage />;
     } else if (path === '/pricing') {
       routeKey = 'pricing';
       page = <PricingPage />;
