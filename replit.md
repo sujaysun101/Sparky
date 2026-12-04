@@ -25,7 +25,7 @@ Sparky helps learners build projects with AI while understanding the coding and 
 ## Where things live
 
 - Frontend: `artifacts/sparky/src`
-- Backend: `artifacts/api-server/src/routes/projects.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/assist-policy.ts`, `lib/assist.ts`, `lib/concepts.ts`, `lib/ai.ts`, `lib/store.ts`
+- Backend: `artifacts/api-server/src/routes/projects.ts`, `routes/accounts.ts`, `routes/imports.ts`, `lib/run-engine.ts`, `lib/file-map.ts`, `lib/assist-policy.ts`, `lib/assist.ts`, `lib/roles.ts`, `lib/accounts.ts`, `lib/concepts.ts`, `lib/ai.ts`, `lib/store.ts`
 - Database: `lib/db/src/schema/sparky.ts`; migrations in `lib/db/drizzle`
 - Contract: `lib/api-spec/openapi.yaml`
 - Complete setup, demo script, security, and verification limitations: `README.md`
@@ -41,10 +41,13 @@ Sparky helps learners build projects with AI while understanding the coding and 
 - Gate solution and generation behind a server-verified attempt, and post-check provider output for caps. **Why:** asking the model nicely is not a guarantee.
 - Give concepts a stable slug identity before mastery, debt, or courses reference them. **Why:** free-text concept names cannot be joined or tracked across projects.
 - Derive the credit balance from an append-only ledger scoped to the guest session or user, and reserve inside the run transaction. **Why:** a mutable total can drift, and a workspace-scoped budget would reset on logout. Refunds are explicit rows, not deletions.
+- Keep `app_users.role` and `app_users.plan` in PostgreSQL as the authorization source of truth; Clerk supplies identity and email only. The bootstrap email is always an admin. **Why:** an identity provider should not be able to grant operator access through client-influenced metadata.
+- Record every admin assist use as an `admin_free` ledger row with zero credits. **Why:** the demo account never depletes, but usage reporting stays truthful.
+- Import public GitHub repositories by fetching the tree manifest and raw text files into `project_files`. No clone, no submodules, no execution. **Why:** source import is useful context; running untrusted code on the app server is not.
 
 ## Product
 
-Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, a Monaco file tree with tabs and per-file autosave, hint/explain/generate/solution tutoring with a deterministic project file map, an attempt gate for solution and generation, server-side output caps, and live persisted request tracing with safe failure controls. “Collaborative” means learner + AI, not multiplayer.
+Project onboarding, expense-tracker sample, AI-generated custom plans, task concepts and completion, a Monaco file tree with tabs and per-file autosave, hint/explain/generate/solution tutoring with a deterministic project file map, an attempt gate for solution and generation, server-side output caps, and live persisted request tracing with safe failure controls. A VS Code-style shell (activity bar, explorer, tabs, status bar), pricing and usage pages, role and plan administration, and public GitHub source import are in place. “Collaborative” means learner + AI, not multiplayer. Plans gate limits; no card payment is taken.
 
 ## User preferences
 

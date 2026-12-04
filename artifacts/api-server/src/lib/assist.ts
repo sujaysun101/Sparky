@@ -3,13 +3,11 @@ import { HttpError, query, transaction, uid } from "./store";
 import { logger } from "./logger";
 import {
   ASSIST_COSTS,
-  DAILY_CAP,
   FREE_HINTS_AT_FLOOR,
-  creditsFor,
   decideCharge,
-  grantForAccountAgeDays,
   type AssistMode,
 } from "./assist-policy";
+import { grantForPlan, isBootstrapAdminEmail, normalizePlan, planFor, type PlanId } from "./roles";
 
 // Accounting is per identity, not per workspace: signing out of a workspace
 // must not reset a daily budget. A guest session or a signed-in user is the
@@ -18,6 +16,8 @@ export type AssistScope = { kind: "guest" | "user"; id: string };
 
 export interface AssistStatus {
   scopeKind: "guest" | "user";
+  plan: PlanId;
+  unlimited: boolean;
   grant: number;
   earned: number;
   spent: number;
@@ -27,11 +27,6 @@ export interface AssistStatus {
   freeHintsPerDay: number;
   costs: Record<AssistMode, number>;
 }
-
-const ACCOUNT_TABLE: Record<AssistScope["kind"], string> = {
-  guest: "guest_sessions",
-  user: "app_users",
-};
 
 function isMissingTable(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === "42P01";
@@ -46,13 +41,24 @@ async function rows<T>(client: PoolClient | null, text: string, values: unknown[
 // exists that could drift, and the client can never assert its own balance.
 export async function assistStatus(scope: AssistScope, client: PoolClient | null = null): Promise<AssistStatus> {
   try {
-    const account = (await rows<{ created_at: Date }>(
-      client,
-      `SELECT created_at FROM ${ACCOUNT_TABLE[scope.kind]} WHERE id=$1`,
-      [scope.id],
-    ))[0];
+    const account = scope.kind === "user"
+      ? (await rows<{ created_at: Date; plan: string | null; role: string | null; email: string | null }>(
+          client,
+          "SELECT created_at, plan, role, email FROM app_users WHERE id=$1",
+          [scope.id],
+        ))[0]
+      : (await rows<{ created_at: Date; plan: null; role: null; email: null }>(
+          client,
+          "SELECT created_at, NULL::text AS plan, NULL::text AS role, NULL::text AS email FROM guest_sessions WHERE id=$1",
+          [scope.id],
+        ))[0];
     const ageDays = account ? (Date.now() - new Date(account.created_at).getTime()) / 86400000 : 0;
-    const grant = grantForAccountAgeDays(ageDays);
+    const planId = normalizePlan(account?.plan ?? null);
+    const plan = planFor(planId);
+    const grant = grantForPlan(planId, ageDays);
+    // Operator and demo accounts never run out of assist credits. The ledger
+    // still records every use so usage reporting stays truthful.
+    const unlimited = scope.kind === "user" && Boolean(account?.role === "admin" || isBootstrapAdminEmail(account?.email));
     const totals = (await rows<{ earned: number; net_spent: number; free_hints: number }>(
       client,
       `SELECT
@@ -66,14 +72,16 @@ export async function assistStatus(scope: AssistScope, client: PoolClient | null
     const earned = Math.max(0, totals?.earned ?? 0);
     const spent = Math.max(0, totals?.net_spent ?? 0);
     const freeHintsUsed = Math.max(0, totals?.free_hints ?? 0);
-    const pool = Math.min(DAILY_CAP, grant + earned);
+    const pool = Math.min(plan.dailyCap, grant + earned);
     return {
       scopeKind: scope.kind,
+      plan: planId,
+      unlimited,
       grant,
       earned,
       spent,
-      available: Math.max(0, pool - spent),
-      dailyCap: DAILY_CAP,
+      available: unlimited ? plan.dailyCap : Math.max(0, pool - spent),
+      dailyCap: plan.dailyCap,
       freeHintsRemaining: Math.max(0, FREE_HINTS_AT_FLOOR - freeHintsUsed),
       freeHintsPerDay: FREE_HINTS_AT_FLOOR,
       costs: { ...ASSIST_COSTS },
@@ -102,12 +110,15 @@ export async function reserveAssist(client: PoolClient, input: {
 }): Promise<Reservation> {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`assist:${input.scope.kind}:${input.scope.id}`]);
   const before = await assistStatus(input.scope, client);
-  const decision = decideCharge({
-    mode: input.mode,
-    available: before.available,
-    freeHintsRemaining: before.freeHintsRemaining,
-  });
-  if (!decision.ok) throw new HttpError(402, decision.message);
+  const decided = before.unlimited
+    ? { ok: true as const, action: "admin_free", credits: 0 }
+    : decideCharge({
+        mode: input.mode,
+        available: before.available,
+        freeHintsRemaining: before.freeHintsRemaining,
+      });
+  if (!decided.ok) throw new HttpError(402, decided.message);
+  const decision = decided;
 
   // The unique key makes a replayed attempt harmless: it never charges twice.
   await client.query(
@@ -124,6 +135,7 @@ export async function reserveAssist(client: PoolClient, input: {
       decision.credits,
       JSON.stringify({
         mode: input.mode,
+        unlimited: before.unlimited,
         availableBefore: before.available,
         availableAfter: Math.max(0, before.available - decision.credits),
       }),

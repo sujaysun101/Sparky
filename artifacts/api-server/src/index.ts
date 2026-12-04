@@ -35,6 +35,18 @@ async function ensureAdminTables() {
         reason text NOT NULL DEFAULT 'Suspended by administrator',
         suspended_at timestamptz NOT NULL DEFAULT now()
       );
+
+      -- drizzle-kit push cannot diff a CHECK constraint, so widen the ledger
+      -- action set here. This keeps admin demo rows writable on a database that
+      -- was created before admin_free existed.
+      DO $$
+      BEGIN
+        IF to_regclass('public.assist_ledger') IS NOT NULL THEN
+          ALTER TABLE assist_ledger DROP CONSTRAINT IF EXISTS assist_ledger_action_check;
+          ALTER TABLE assist_ledger ADD CONSTRAINT assist_ledger_action_check
+            CHECK (action IN ('hint','explain','solution','generate','hint_free','earn','refund','grant','admin_free'));
+        END IF;
+      END $$;
     `);
     logger.info("Admin and telemetry tables verified");
   } catch (err) {

@@ -19,13 +19,16 @@ import {
   useDeleteProjectFile,
   useGetAssistStatus,
   getGetAssistStatusQueryKey,
+  useImportGithubRepo,
+  useGetAccount,
+  getGetAccountQueryKey,
   type Run,
   type RunInputMode,
   type Workspace,
   type Task,
   type ProjectFile,
 } from "@workspace/api-client-react";
-import { ArrowLeft, Check, CloudOff, Loader2, RotateCw, Activity, ListChecks, Code2, MessageSquare, AlertTriangle, BookOpen, Circle, Undo2, Braces, FileCode2 } from "lucide-react";
+import { ArrowLeft, Check, CloudOff, Loader2, RotateCw, Activity, ListChecks, Code2, MessageSquare, AlertTriangle, BookOpen, Circle, Undo2, Braces, FileCode2, ListTree, FolderTree, PanelLeft, PanelRight, Coins, ShieldCheck, Gauge } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CodeEditor } from "@/components/code-editor";
 import { EditorTabs, FileTree } from "@/components/project-files";
@@ -49,6 +52,9 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const ws = useGetWorkspace(projectId, { query: { enabled: !!projectId, queryKey: wsKey } });
   const assistKey = getGetAssistStatusQueryKey();
   const assist = useGetAssistStatus({ query: { queryKey: assistKey, enabled: !!projectId } });
+  const accountKey = getGetAccountQueryKey();
+  const account = useGetAccount({ query: { queryKey: accountKey } });
+  const importRepo = useImportGithubRepo();
   const saveDraft = useSaveDraft();
   const updateTask = useUpdateTask();
   const startRun = useStartRun();
@@ -59,6 +65,8 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const deleteFile = useDeleteProjectFile();
 
   const [tab, setTab] = useState<Tab>("code");
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
 
   /* ---------- project files + autosave ---------- */
   const files = ws.data?.files ?? NO_FILES;
@@ -254,6 +262,24 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
         setCode("");
         latest.current = { code: "", question: latest.current.question };
       }
+    } catch (e) {
+      throw new Error(errMsg(e));
+    }
+  }
+
+  async function importFromGithub(repo: string): Promise<string> {
+    setFileError(null);
+    try {
+      const result = await importRepo.mutateAsync({ projectId, data: { repo } });
+      await qc.invalidateQueries({ queryKey: wsKey });
+      const first = result.imported[0]?.path;
+      if (first) {
+        loadedFile.current = null;
+        setActivePath(first);
+        setOpenTabs((prev) => (prev.includes(first) ? prev : [...prev, first]));
+      }
+      const skipped = result.skipped.length;
+      return `Imported ${result.imported.length} file${result.imported.length === 1 ? "" : "s"} from ${result.repo}@${result.ref}${skipped ? ` · ${skipped} skipped` : ""}.`;
     } catch (e) {
       throw new Error(errMsg(e));
     }
@@ -501,9 +527,43 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
         ))}
       </nav>
 
-      <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 overflow-y-auto lg:auto-rows-fr lg:overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)_390px]">
+      <div className="flex min-h-0 flex-1">
+        {/* Activity bar: the VS Code-style rail. It switches panels rather than
+            hiding work behind modal chrome. */}
+        <nav aria-label="Activity" className="hidden w-11 shrink-0 flex-col items-center gap-1 border-r border-border bg-[hsl(222_22%_12%)] py-2 lg:flex">
+          {([
+            ["plan", "Plan", ListTree, leftOpen, () => setLeftOpen((v) => !v)],
+            ["code", "Explorer", FolderTree, tab === "code", () => { setTab("code"); setRightOpen(false); }],
+            ["tutor", "Tutor", MessageSquare, rightOpen, () => setRightOpen((v) => !v)],
+            ["how", "Trace", Activity, tab === "how", () => setTab(tab === "how" ? "code" : "how")],
+          ] as const).map(([id, label, Icon, active, onClick]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={onClick}
+              aria-label={label}
+              aria-pressed={active}
+              title={label}
+              className={`grid h-9 w-9 place-items-center rounded-md ${active ? "bg-white/10 text-[hsl(14_78%_65%)]" : "text-white/45 hover:bg-white/5 hover:text-white/80"}`}
+            >
+              <Icon className="h-[18px] w-[18px]" aria-hidden />
+            </button>
+          ))}
+          <div className="mt-auto flex flex-col items-center gap-1">
+            <Link href="/account" aria-label="Usage" title="Usage" className="grid h-9 w-9 place-items-center rounded-md text-white/45 hover:bg-white/5 hover:text-white/80"><Gauge className="h-[18px] w-[18px]" aria-hidden /></Link>
+            <Link href="/pricing" aria-label="Plans" title="Plans" className="grid h-9 w-9 place-items-center rounded-md text-white/45 hover:bg-white/5 hover:text-white/80"><Coins className="h-[18px] w-[18px]" aria-hidden /></Link>
+            <button type="button" onClick={() => { setLeftOpen((v) => !v); setRightOpen((v) => !v); }} aria-label="Toggle side panels" title="Toggle side panels" className="grid h-9 w-9 place-items-center rounded-md text-white/45 hover:bg-white/5 hover:text-white/80">
+              {leftOpen || rightOpen ? <PanelLeft className="h-[18px] w-[18px]" aria-hidden /> : <PanelRight className="h-[18px] w-[18px]" aria-hidden />}
+            </button>
+          </div>
+        </nav>
+
+        <div
+          className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 overflow-y-auto lg:auto-rows-fr lg:overflow-hidden lg:grid-cols-[var(--sparky-cols)]"
+          style={{ ["--sparky-cols" as string]: `${leftOpen ? 260 : 0}px minmax(0,1fr) ${rightOpen ? 390 : 0}px` }}
+        >
         {/* plan */}
-        <aside aria-label="Milestones" className={`${show("plan")} min-h-[calc(100dvh-7rem)] flex-col border-r border-border bg-sidebar lg:min-h-0`}>
+        <aside aria-label="Milestones" className={`${show("plan")} ${leftOpen ? "" : "lg:invisible"} min-h-[calc(100dvh-7rem)] flex-col overflow-hidden border-r border-border bg-sidebar lg:min-h-0`}>
           <div className="border-b border-border px-4 py-3">
             <div className="flex items-baseline justify-between">
               <h2 className="font-display text-base font-bold">Milestones</h2>
@@ -583,6 +643,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
                 onSelect={(path) => void selectPath(path)}
                 onCreate={createProjectFile}
                 onDelete={removeProjectFile}
+                onImport={importFromGithub}
                 busy={createFile.isPending || deleteFile.isPending}
               />
               {activeFile ? (
@@ -602,7 +663,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
         </div>
 
         {/* tutor */}
-        <div className={`${show("tutor")} min-h-[55dvh] flex-col border-l border-border bg-background lg:min-h-0`}>
+        <div className={`${show("tutor")} ${rightOpen ? "" : "lg:invisible"} min-h-[55dvh] flex-col overflow-hidden border-l border-border bg-background lg:min-h-0`}>
           <TutorPanel
             messages={messages}
             question={question}
@@ -624,6 +685,26 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
           />
         </div>
       </div>
+      </div>
+
+      {/* Status bar: plan, credits, identity and editor state in one strip. */}
+      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-[hsl(222_22%_12%)] px-3 py-1 font-mono text-[10px] text-white/55">
+        <span className="inline-flex items-center gap-1"><Code2 className="h-3 w-3" aria-hidden /> {project.language}</span>
+        <span className="hidden sm:inline">{activeFile?.path ?? "no file"}</span>
+        <span className="hidden md:inline">Ln {cursorPosition}</span>
+        <span className="inline-flex items-center gap-1">
+          <ShieldCheck className="h-3 w-3" aria-hidden />
+          {account.data?.account.role === "admin" ? "admin" : "user"} · {assist.data?.plan ?? account.data?.plan.id ?? "free"}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Coins className="h-3 w-3" aria-hidden />
+          {assist.data?.unlimited ? "unlimited credits" : `${assist.data?.available ?? "–"} credits`}
+        </span>
+        <span className="ml-auto inline-flex items-center gap-1">
+          {saveState === "saving" ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : saveState === "saved" ? <Check className="h-3 w-3 text-[hsl(150_45%_60%)]" aria-hidden /> : <Circle className="h-2 w-2 fill-current" aria-hidden />}
+          {saveState === "saved" ? "saved" : saveState === "saving" ? "saving" : "unsaved"}
+        </span>
+      </footer>
     </div>
   );
 }

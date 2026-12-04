@@ -1,25 +1,18 @@
 import type { Request, Response, NextFunction } from "express";
-import { clerkClient, getAuth } from "@clerk/express";
+import { getAuth } from "@clerk/express";
 import { HttpError } from "../lib/store";
+import { clerkIdentity, getAccountRole } from "../lib/accounts";
+import { isBootstrapAdminEmail } from "../lib/roles";
 
-const adminCache = new Map<string, { isAdmin: boolean; expiresAt: number }>();
-
+// Authorization is decided by the database, not by a Clerk metadata string a
+// client could try to influence. Clerk only supplies identity and email.
 export async function checkIsAdmin(userId: string | null | undefined): Promise<boolean> {
   if (!userId) return false;
-  const cached = adminCache.get(userId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.isAdmin;
-  }
-  try {
-    const user = await clerkClient.users.getUser(userId);
-    const priv = (user.privateMetadata as Record<string, unknown> | undefined)?.role;
-    const pub = (user.publicMetadata as Record<string, unknown> | undefined)?.role;
-    const isAdmin = priv === "admin" || pub === "admin";
-    adminCache.set(userId, { isAdmin, expiresAt: Date.now() + 60_000 });
-    return isAdmin;
-  } catch {
-    return false;
-  }
+  const storedRole = await getAccountRole(userId);
+  if (storedRole === "admin") return true;
+  const identity = await clerkIdentity(userId);
+  if (isBootstrapAdminEmail(identity.email)) return true;
+  return identity.metadataRole === "admin";
 }
 
 export async function requireAdmin(req: Request, res: Response, next: NextFunction) {

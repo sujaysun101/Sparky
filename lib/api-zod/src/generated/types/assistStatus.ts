@@ -5,10 +5,13 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AssistStatusCosts } from './assistStatusCosts';
+import type { AssistStatusPlan } from './assistStatusPlan';
 import type { AssistStatusScopeKind } from './assistStatusScopeKind';
 
 export interface AssistStatus {
   scopeKind: AssistStatusScopeKind;
+  plan: AssistStatusPlan;
+  unlimited: boolean;
   grant: number;
   earned: number;
   spent: number;

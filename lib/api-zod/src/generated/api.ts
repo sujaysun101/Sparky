@@ -467,6 +467,21 @@ export const SaveDraftResponse = zod.object({
 })
 
 
+export const GetProjectProvenanceParams = zod.object({
+  "projectId": zod.coerce.string()
+})
+
+export const GetProjectProvenanceResponse = zod.object({
+  "user": zod.number().int(),
+  "ai": zod.number().int(),
+  "pasted": zod.number().int(),
+  "total": zod.number().int(),
+  "ratio": zod.number(),
+  "state": zod.enum(['normal', 'leaning', 'dependent']),
+  "openDebt": zod.number().int()
+})
+
+
 export const ListProjectFilesParams = zod.object({
   "projectId": zod.coerce.string()
 })
@@ -709,6 +724,8 @@ export const StreamRunResponse = zod.unknown()
 
 export const GetAssistStatusResponse = zod.object({
   "scopeKind": zod.enum(['guest', 'user']),
+  "plan": zod.enum(['free', 'pro', 'team']),
+  "unlimited": zod.boolean(),
   "grant": zod.number().int(),
   "earned": zod.number().int(),
   "spent": zod.number().int(),
@@ -722,6 +739,155 @@ export const GetAssistStatusResponse = zod.object({
   "solution": zod.number().int(),
   "generate": zod.number().int()
 })
+})
+
+
+export const ListPlansResponse = zod.object({
+  "plans": zod.array(zod.object({
+  "id": zod.enum(['free', 'pro', 'team']),
+  "name": zod.string(),
+  "tagline": zod.string(),
+  "priceMonthlyUsd": zod.number(),
+  "dayOneCredits": zod.number().int(),
+  "dailyCredits": zod.number().int(),
+  "dailyCap": zod.number().int(),
+  "maxProjectsPerWorkspace": zod.number().int(),
+  "maxRunsPer10Min": zod.number().int(),
+  "featured": zod.boolean(),
+  "features": zod.array(zod.string())
+}))
+})
+
+
+export const GetAccountResponse = zod.object({
+  "account": zod.object({
+  "email": zod.string().nullish(),
+  "role": zod.enum(['admin', 'user']),
+  "plan": zod.enum(['free', 'pro', 'team'])
+}),
+  "plan": zod.object({
+  "id": zod.enum(['free', 'pro', 'team']),
+  "name": zod.string(),
+  "tagline": zod.string(),
+  "priceMonthlyUsd": zod.number(),
+  "dayOneCredits": zod.number().int(),
+  "dailyCredits": zod.number().int(),
+  "dailyCap": zod.number().int(),
+  "maxProjectsPerWorkspace": zod.number().int(),
+  "maxRunsPer10Min": zod.number().int(),
+  "featured": zod.boolean(),
+  "features": zod.array(zod.string())
+}),
+  "credits": zod.object({
+  "scopeKind": zod.enum(['guest', 'user']),
+  "plan": zod.enum(['free', 'pro', 'team']),
+  "unlimited": zod.boolean(),
+  "grant": zod.number().int(),
+  "earned": zod.number().int(),
+  "spent": zod.number().int(),
+  "available": zod.number().int(),
+  "dailyCap": zod.number().int(),
+  "freeHintsRemaining": zod.number().int(),
+  "freeHintsPerDay": zod.number().int(),
+  "costs": zod.object({
+  "hint": zod.number().int(),
+  "explain": zod.number().int(),
+  "solution": zod.number().int(),
+  "generate": zod.number().int()
+})
+}),
+  "projectCount": zod.number().int(),
+  "workspaceCount": zod.number().int(),
+  "runs30d": zod.number().int(),
+  "generations30d": zod.number().int(),
+  "guest": zod.boolean()
+})
+
+
+export const ListAccountsQueryParams = zod.object({
+  "limit": zod.coerce.number().int().optional()
+})
+
+export const ListAccountsResponse = zod.object({
+  "accounts": zod.array(zod.object({
+  "id": zod.string(),
+  "email": zod.string().nullish(),
+  "role": zod.enum(['admin', 'user']),
+  "plan": zod.enum(['free', 'pro', 'team']),
+  "createdAt": zod.string()
+}).and(zod.object({
+  "projectCount": zod.number().int(),
+  "workspaceCount": zod.number().int(),
+  "runs30d": zod.number().int(),
+  "credits30d": zod.number().int(),
+  "lastActive": zod.string().nullish()
+}))),
+  "plans": zod.array(zod.object({
+  "id": zod.enum(['free', 'pro', 'team']),
+  "name": zod.string(),
+  "tagline": zod.string(),
+  "priceMonthlyUsd": zod.number(),
+  "dayOneCredits": zod.number().int(),
+  "dailyCredits": zod.number().int(),
+  "dailyCap": zod.number().int(),
+  "maxProjectsPerWorkspace": zod.number().int(),
+  "maxRunsPer10Min": zod.number().int(),
+  "featured": zod.boolean(),
+  "features": zod.array(zod.string())
+}))
+})
+
+
+export const UpdateAccountParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const UpdateAccountBody = zod.object({
+  "role": zod.enum(['admin', 'user']).optional(),
+  "plan": zod.enum(['free', 'pro', 'team']).optional()
+})
+
+export const UpdateAccountResponse = zod.object({
+  "account": zod.object({
+  "id": zod.string(),
+  "email": zod.string().nullish(),
+  "role": zod.enum(['admin', 'user']),
+  "plan": zod.enum(['free', 'pro', 'team']),
+  "createdAt": zod.string()
+})
+})
+
+
+export const ImportGithubRepoParams = zod.object({
+  "projectId": zod.coerce.string()
+})
+
+export const importGithubRepoBodyRepoMax = 200;
+
+export const importGithubRepoBodyRefMax = 120;
+
+export const importGithubRepoBodyTokenMax = 400;
+
+
+
+export const ImportGithubRepoBody = zod.object({
+  "repo": zod.string().max(importGithubRepoBodyRepoMax),
+  "ref": zod.string().max(importGithubRepoBodyRefMax).optional(),
+  "token": zod.string().max(importGithubRepoBodyTokenMax).optional()
+})
+
+export const ImportGithubRepoResponse = zod.object({
+  "repo": zod.string(),
+  "ref": zod.string(),
+  "truncated": zod.boolean(),
+  "imported": zod.array(zod.object({
+  "path": zod.string(),
+  "size": zod.number().int()
+})),
+  "skipped": zod.array(zod.object({
+  "path": zod.string(),
+  "reason": zod.string()
+}))
 })
 
 

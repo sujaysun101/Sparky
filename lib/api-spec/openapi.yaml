@@ -176,6 +176,17 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Draft"}
+  /projects/{projectId}/provenance:
+    parameters:
+      - {name: projectId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getProjectProvenance
+      responses:
+        "200":
+          description: Lifetime code attribution and open review debt for this project
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectProvenance"}
   /projects/{projectId}/files:
     parameters:
       - {name: projectId, in: path, required: true, schema: {type: string}}
@@ -316,6 +327,80 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/AssistStatus"}
+  /plans:
+    get:
+      operationId: listPlans
+      responses:
+        "200":
+          description: Public plan catalog with server-enforced entitlements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans: {type: array, items: {$ref: "#/components/schemas/Plan"}}
+  /account:
+    get:
+      operationId: getAccount
+      responses:
+        "200":
+          description: This identity's role, plan and usage
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountUsage"}
+  /admin/accounts:
+    get:
+      operationId: listAccounts
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200":
+          description: Admin-only account directory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, plans]
+                properties:
+                  accounts: {type: array, items: {$ref: "#/components/schemas/AccountRow"}}
+                  plans: {type: array, items: {$ref: "#/components/schemas/Plan"}}
+  /admin/accounts/{userId}:
+    parameters:
+      - {name: userId, in: path, required: true, schema: {type: string}}
+    patch:
+      operationId: updateAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AccountUpdate"}
+      responses:
+        "200":
+          description: Updated account role or plan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account]
+                properties:
+                  account: {$ref: "#/components/schemas/Account"}
+  /projects/{projectId}/import/github:
+    parameters:
+      - {name: projectId, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: importGithubRepo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GithubImportInput"}
+      responses:
+        "201":
+          description: Source files copied into the project
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GithubImportResult"}
 components:
   schemas:
     HealthStatus:
@@ -325,9 +410,11 @@ components:
         status: {type: string}
     AssistStatus:
       type: object
-      required: [scopeKind, grant, earned, spent, available, dailyCap, freeHintsRemaining, freeHintsPerDay, costs]
+      required: [scopeKind, plan, unlimited, grant, earned, spent, available, dailyCap, freeHintsRemaining, freeHintsPerDay, costs]
       properties:
         scopeKind: {type: string, enum: [guest, user]}
+        plan: {type: string, enum: [free, pro, team]}
+        unlimited: {type: boolean}
         grant: {type: integer}
         earned: {type: integer}
         spent: {type: integer}
@@ -343,6 +430,17 @@ components:
             explain: {type: integer}
             solution: {type: integer}
             generate: {type: integer}
+    ProjectProvenance:
+      type: object
+      required: [user, ai, pasted, total, ratio, state, openDebt]
+      properties:
+        user: {type: integer}
+        ai: {type: integer}
+        pasted: {type: integer}
+        total: {type: integer}
+        ratio: {type: number}
+        state: {type: string, enum: [normal, leaning, dependent]}
+        openDebt: {type: integer}
     Concept:
       type: object
       required: [name, why]
@@ -579,3 +677,92 @@ components:
         fileMap: {type: array, items: {$ref: "#/components/schemas/FileMapEntry"}}
         messages: {type: array, items: {$ref: "#/components/schemas/Message"}}
         runs: {type: array, items: {$ref: "#/components/schemas/Run"}}
+
+    Plan:
+      type: object
+      required: [id, name, tagline, priceMonthlyUsd, dayOneCredits, dailyCredits, dailyCap, maxProjectsPerWorkspace, maxRunsPer10Min, featured, features]
+      properties:
+        id: {type: string, enum: [free, pro, team]}
+        name: {type: string}
+        tagline: {type: string}
+        priceMonthlyUsd: {type: number}
+        dayOneCredits: {type: integer}
+        dailyCredits: {type: integer}
+        dailyCap: {type: integer}
+        maxProjectsPerWorkspace: {type: integer}
+        maxRunsPer10Min: {type: integer}
+        featured: {type: boolean}
+        features: {type: array, items: {type: string}}
+    Account:
+      type: object
+      required: [id, role, plan, createdAt]
+      properties:
+        id: {type: string}
+        email: {type: [string, "null"]}
+        role: {type: string, enum: [admin, user]}
+        plan: {type: string, enum: [free, pro, team]}
+        createdAt: {type: string}
+    AccountRow:
+      allOf:
+        - {$ref: "#/components/schemas/Account"}
+        - type: object
+          required: [projectCount, workspaceCount, runs30d, credits30d]
+          properties:
+            projectCount: {type: integer}
+            workspaceCount: {type: integer}
+            runs30d: {type: integer}
+            credits30d: {type: integer}
+            lastActive: {type: [string, "null"]}
+    AccountUsage:
+      type: object
+      required: [account, plan, credits, projectCount, workspaceCount, runs30d, generations30d, guest]
+      properties:
+        account:
+          type: object
+          required: [role, plan]
+          properties:
+            email: {type: [string, "null"]}
+            role: {type: string, enum: [admin, user]}
+            plan: {type: string, enum: [free, pro, team]}
+        plan: {$ref: "#/components/schemas/Plan"}
+        credits: {$ref: "#/components/schemas/AssistStatus"}
+        projectCount: {type: integer}
+        workspaceCount: {type: integer}
+        runs30d: {type: integer}
+        generations30d: {type: integer}
+        guest: {type: boolean}
+    AccountUpdate:
+      type: object
+      properties:
+        role: {type: string, enum: [admin, user]}
+        plan: {type: string, enum: [free, pro, team]}
+    GithubImportInput:
+      type: object
+      required: [repo]
+      properties:
+        repo: {type: string, maxLength: 200}
+        ref: {type: string, maxLength: 120}
+        token: {type: string, maxLength: 400}
+    GithubImportResult:
+      type: object
+      required: [repo, ref, truncated, imported, skipped]
+      properties:
+        repo: {type: string}
+        ref: {type: string}
+        truncated: {type: boolean}
+        imported:
+          type: array
+          items:
+            type: object
+            required: [path, size]
+            properties:
+              path: {type: string}
+              size: {type: integer}
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [path, reason]
+            properties:
+              path: {type: string}
+              reason: {type: string}

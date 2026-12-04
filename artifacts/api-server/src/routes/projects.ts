@@ -18,7 +18,10 @@ import {
 import { conceptSlug, normalizeConceptName } from "../lib/concepts";
 import { hasMeaningfulAttempt, isAssistMode } from "../lib/assist-policy";
 import { reserveAssist } from "../lib/assist";
+import { recordProvenance, projectProvenance, resolveAssistedDebt } from "../lib/provenance-db";
 import { logger } from "../lib/logger";
+import { getAccount } from "../lib/accounts";
+import { planFor } from "../lib/roles";
 
 const router: IRouter = Router();
 router.use(guest);
@@ -72,12 +75,17 @@ router.post("/projects", async (req, res): Promise<void> => {
     scopeId = req.owner.id;
   }
   const count = (await query(`SELECT count(*)::int AS n FROM projects WHERE ${column}=$1`, [scopeId])).rows[0].n;
-  if (count >= controls.maxProjectsPerWorkspace) throw new HttpError(429, `This workspace allows up to ${controls.maxProjectsPerWorkspace} projects.`);
-  let plan = curatedPlan;
+  const account = req.owner.kind === "user" ? await getAccount(req.owner.id) : null;
+  const plan = planFor(account?.plan ?? "free");
+  const projectLimit = Math.max(controls.maxProjectsPerWorkspace, plan.maxProjectsPerWorkspace);
+  if (count >= projectLimit) {
+    throw new HttpError(429, `Your ${plan.name} plan allows up to ${projectLimit} projects per workspace. Upgrade the plan to add more.`);
+  }
+  let selectedPlan = curatedPlan;
   if (!input.sample) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        plan = planSchema.parse(await generateJson(
+        selectedPlan = planSchema.parse(await generateJson(
           `Create a small achievable learning project plan for the supplied idea, programming language and experience.
           Use 2-4 milestones of 1-4 short actionable tasks. Explain why every concept matters for this particular project.
           Respect the preferred language. No arbitrary code execution. Return JSON:
@@ -96,13 +104,13 @@ router.post("/projects", async (req, res): Promise<void> => {
     }
   }
   const projectId = uid();
-  const taskIds = plan.milestones.map(m => m.tasks.map(() => uid()));
+  const taskIds = selectedPlan.milestones.map(m => m.tasks.map(() => uid()));
   await transaction(async c => {
     const rawIdea = input.sample ? "Build a simple expense tracker." : input.idea;
     await c.query("INSERT INTO projects (id,guest_id,user_id,workspace_id,created_by,title,idea,language,level,plan_source) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9)",
-      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, encryptText(plan.title), encryptText(rawIdea), input.language, input.level, input.sample ? "curated" : "ai"]);
-    for (let mi = 0; mi < plan.milestones.length; mi++) {
-      const m = plan.milestones[mi]!;
+      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, encryptText(selectedPlan.title), encryptText(rawIdea), input.language, input.level, input.sample ? "curated" : "ai"]);
+    for (let mi = 0; mi < selectedPlan.milestones.length; mi++) {
+      const m = selectedPlan.milestones[mi]!;
       const mid = uid();
       await c.query("INSERT INTO milestones (id,project_id,title,position) VALUES ($1,$2,$3,$4)", [mid, projectId, m.title, mi]);
       for (let ti = 0; ti < m.tasks.length; ti++) {
@@ -121,8 +129,8 @@ router.post("/projects", async (req, res): Promise<void> => {
   // on a database where the concept tables have not been pushed yet.
   try {
     await transaction(async c => {
-      for (let mi = 0; mi < plan.milestones.length; mi++) {
-        const m = plan.milestones[mi]!;
+      for (let mi = 0; mi < selectedPlan.milestones.length; mi++) {
+        const m = selectedPlan.milestones[mi]!;
         for (let ti = 0; ti < m.tasks.length; ti++) {
           const taskId = taskIds[mi]![ti]!;
           for (const concept of m.tasks[ti]!.concepts) {
@@ -251,13 +259,14 @@ router.put("/projects/:projectId/files/:fileId", async (req, res): Promise<void>
     throw new HttpError(413, `A single file is limited to ${MAX_FILE_BYTES / 1000} KB.`);
   }
   const row = await transaction(async c => {
-    const target = (await c.query("SELECT id FROM project_files WHERE id=$1 AND project_id=$2 FOR UPDATE", [fileId, projectId])).rows[0];
+    const target = (await c.query("SELECT id,content FROM project_files WHERE id=$1 AND project_id=$2 FOR UPDATE", [fileId, projectId])).rows[0];
     if (!target) throw new HttpError(404, "File not found in this project.");
     const otherRows = (await c.query("SELECT content FROM project_files WHERE project_id=$1 AND id<>$2", [projectId, fileId])).rows;
     const total = otherRows.reduce((sum, f) => sum + Buffer.byteLength(decryptText(f.content), "utf8"), 0);
     if (total + Buffer.byteLength(input.content, "utf8") > MAX_PROJECT_BYTES) {
       throw new HttpError(413, "This project has reached its total storage limit.");
     }
+    await recordProvenance(c, projectId, decryptText(target.content), input.content);
     return (await c.query(
       "UPDATE project_files SET content=$3,updated_at=clock_timestamp() WHERE id=$1 AND project_id=$2 RETURNING id,path,language,content,updated_at",
       [fileId, projectId, encryptText(input.content)],
@@ -273,13 +282,22 @@ router.delete("/projects/:projectId/files/:fileId", async (req, res): Promise<vo
   if (!rowCount) throw new HttpError(404, "File not found in this project.");
   res.status(204).end();
 });
+router.get("/projects/:projectId/provenance", async (req, res): Promise<void> => {
+  const projectId = idParam(req.params.projectId);
+  await ownedProject(projectId, req.owner);
+  res.json(await projectProvenance(projectId));
+});
 router.patch("/projects/:projectId/tasks/:taskId", async (req, res): Promise<void> => {
   const projectId = idParam(req.params.projectId);
   const taskId = idParam(req.params.taskId);
   await ownedProject(projectId, req.owner);
   const input = validate(UpdateTaskBody, req.body);
-  const { rows } = await query("UPDATE tasks t SET completed=$3 FROM milestones m WHERE t.milestone_id=m.id AND t.id=$1 AND m.project_id=$2 RETURNING t.*", [taskId, projectId, input.completed]);
-  const t = rows[0];
+  const t = await transaction(async c => {
+    const { rows } = await c.query("UPDATE tasks t SET completed=$3 FROM milestones m WHERE t.milestone_id=m.id AND t.id=$1 AND m.project_id=$2 RETURNING t.*", [taskId, projectId, input.completed]);
+    const task = rows[0];
+    if (task && input.completed) await resolveAssistedDebt(c, projectId, taskId);
+    return task;
+  });
   if (!t) throw new HttpError(404, "Task not found in this project.");
   res.json(UpdateTaskResponse.parse({ id: t.id, title: t.title, description: t.description, completed: t.completed, concepts: t.concepts }));
 });
@@ -293,6 +311,8 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
     throw new HttpError(503, "The AI tutor is temporarily paused by the administrator. Please try again shortly.");
   }
   const project = await ownedProject(projectId, req.owner);
+  const runPlan = planFor(req.owner.kind === "user" ? (await getAccount(req.owner.id))?.plan : "free");
+  const runLimit = Math.max(controls.maxRunsPer10Min, runPlan.maxRunsPer10Min);
   if (input.taskId) {
     const task = (await query("SELECT t.id FROM tasks t JOIN milestones m ON t.milestone_id=m.id WHERE t.id=$1 AND m.project_id=$2", [input.taskId, projectId])).rows[0];
     if (!task) throw new HttpError(400, "Choose a task belonging to this project.");
@@ -329,9 +349,9 @@ router.post("/projects/:projectId/runs", async (req, res): Promise<void> => {
       return { id: previous.id as string, created: false };
     }
     const count = (await c.query(`SELECT count(*)::int AS n FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.created_at>now()-interval '10 minutes'`, [scopeId])).rows[0].n;
-    if (count >= controls.maxRunsPer10Min) {
+    if (count >= runLimit) {
       await recordActivity({ actorKind: req.owner.kind, actorRawId: req.owner.id, eventType: "run.rate_limited", status: "rate_limited", metadata: { mode: input.mode } });
-      throw new HttpError(429, `Rate limit reached: ${controls.maxRunsPer10Min} tutor requests per 10 minutes. Please wait before sending another.`);
+      throw new HttpError(429, `Rate limit reached: ${runLimit} tutor requests per 10 minutes. Please wait before sending another.`);
     }
     const running = (await c.query(`SELECT r.id FROM runs r JOIN projects p ON r.project_id=p.id WHERE p.${column}=$1 AND r.status='running' AND r.updated_at>now()-interval '3 minutes'`, [scopeId])).rows;
     if (running.length >= 2) throw new HttpError(429, "Two tutor requests are already running. Please wait for one to finish.");

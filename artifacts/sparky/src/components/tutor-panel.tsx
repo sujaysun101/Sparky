@@ -173,8 +173,12 @@ export function TutorPanel({
         {assist && (
           <p data-testid="status-assist-balance" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground" role="status">
             <Coins className="h-3 w-3 shrink-0" aria-hidden />
-            <span><strong className="font-semibold text-foreground tabular-nums">{assist.available}</strong> assist credits left today</span>
-            {assist.freeHintsRemaining > 0 && (
+            {assist.unlimited ? (
+              <span><strong className="font-semibold text-foreground">Unlimited</strong> assist (admin demo)</span>
+            ) : (
+              <span><strong className="font-semibold text-foreground tabular-nums">{assist.available}</strong> assist credits left today</span>
+            )}
+            {assist.freeHintsRemaining > 0 && !assist.unlimited && (
               <span className="ml-auto font-mono tabular-nums text-chart-4">{assist.freeHintsRemaining} free hint{assist.freeHintsRemaining === 1 ? "" : "s"}</span>
             )}
           </p>

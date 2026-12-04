@@ -17,7 +17,10 @@ Sparky is a project-based coding and computer science learning companion. A lear
 - TypeScript, API production build, and frontend production build pass.
 - **Live Anthropic is configured through Replit AI Integrations.** Phone verification and managed-provider provisioning are complete.
 - Live custom-plan generation and a successful real tutor response after the simulated AI failure passed the acceptance suite. The retry retained its run ID and did not duplicate the learner message or assistant result.
-- Phase 1 multi-file editing is implemented in source: a locally bundled Monaco editor with a file tree and tabs, per-file autosave to `project_files`, and a tutor file map plus direct imports. Typecheck and both production builds pass. The new multi-file flow has not yet been exercised against a live database in this environment.
+- Phase 1 multi-file editing is implemented: a locally bundled Monaco editor with a file tree and tabs, per-file autosave to `project_files`, and a tutor file map plus direct imports.
+- Accounts now carry a database role (`admin`/`user`) and plan (`free`/`pro`/`team`). `sujay9sundar@gmail.com` is bootstrapped as an admin; every other account defaults to a learner on Free. Admins get unlimited assist credits through zero-credit `admin_free` ledger rows, and can change roles and plans from Admin → Accounts.
+- The workspace uses a VS Code-style shell (activity bar, explorer, editor tabs, status bar). Pricing and usage pages render plan limits and today's budget.
+- Public GitHub import copies source text through the server (`POST /projects/:projectId/import/github`); repository code is never cloned or executed. The import path, provenance attribution, and the workspace dialog were exercised against the local server.
 - No app has been published as part of this work.
 
 ## Starting repository: inspection and reuse

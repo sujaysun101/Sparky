@@ -6,6 +6,7 @@ import { recordActivity } from "./site-controls";
 import { buildTutorContext } from "./file-map";
 import { enforceGuidanceCaps, isAssistMode } from "./assist-policy";
 import { refundAssist } from "./assist";
+import { openAssistedDebt } from "./provenance-db";
 
 export const workerId = uid();
 const active = new Set<string>();
@@ -119,6 +120,16 @@ async function processRun(runId: string, simulate: boolean) {
     await transaction(async c => {
       await c.query("INSERT INTO tutor_messages (id,project_id,run_id,role,content,guidance) VALUES ($1,$2,$3,'assistant',$4,$5) ON CONFLICT (run_id,role) DO NOTHING",
         [uid(), run.project_id, runId, encryptText(guidance.explanation), JSON.stringify(encryptJson(guidance))]);
+      // Revealed code creates review debt in the same commit that delivers it.
+      if ((run.mode === "solution" || run.mode === "generate") && guidance.codeExample) {
+        await openAssistedDebt(c, {
+          scope: { kind: actorKind === "guest" ? "guest" : "user", id: actorRawId },
+          projectId: run.project_id,
+          runId,
+          taskId: run.task_id ?? null,
+          reason: run.mode === "solution" ? "solution_reveal" : "generated_code",
+        });
+      }
       await c.query("UPDATE run_events SET status='completed',ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM(clock_timestamp()-started_at))*1000)::integer,summary='Response schema validated and one assistant message committed to PostgreSQL.',details=$2 WHERE id=$1", [stepId, JSON.stringify({
         received: { keys: Object.keys(guidance), mode: run.mode, policyViolations: policy.violations },
         sent: { savedRole: "assistant", concepts: guidance.concepts, hasCodeExample: Boolean(guidance.codeExample) },

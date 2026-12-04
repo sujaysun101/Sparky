@@ -10,6 +10,8 @@ import WorkspaceDashboard from '@/pages/dashboard';
 import WorkspacePage from '@/pages/workspace';
 import InvitePage from '@/pages/invite';
 import AdminPage from '@/pages/admin';
+import PricingPage from '@/pages/pricing';
+import AccountPage from '@/pages/account';
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
@@ -110,6 +112,12 @@ function Router() {
     } else if (path === '/workspace') {
       routeKey = 'workspace';
       page = <Redirect to="/" />;
+    } else if (path === '/pricing') {
+      routeKey = 'pricing';
+      page = <PricingPage />;
+    } else if (path === '/account') {
+      routeKey = 'account';
+      page = <AccountPage />;
     }
   } else if (path === '/') {
     routeKey = 'home';
@@ -123,6 +131,12 @@ function Router() {
   } else if (path === '/admin') {
     routeKey = 'admin';
     page = <AdminPage />;
+  } else if (path === '/pricing') {
+    routeKey = 'pricing';
+    page = <PricingPage />;
+  } else if (path === '/account') {
+    routeKey = 'account';
+    page = <AccountPage />;
   } else if (/^\/sign-in(?:\/|$)/.test(path)) {
     routeKey = 'sign-in';
     page = <SignInPage />;

@@ -135,7 +135,7 @@ export const assistLedger = pgTable("assist_ledger", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   check("assist_ledger_scope_check", sql`${t.scopeKind} IN ('guest', 'user')`),
-  check("assist_ledger_action_check", sql`${t.action} IN ('hint', 'explain', 'solution', 'generate', 'hint_free', 'earn', 'refund', 'grant')`),
+  check("assist_ledger_action_check", sql`${t.action} IN ('hint', 'explain', 'solution', 'generate', 'hint_free', 'earn', 'refund', 'grant', 'admin_free')`),
   index("assist_ledger_scope_day_idx").on(t.scopeKind, t.scopeId, t.createdAt),
   uniqueIndex("assist_ledger_event_idx").on(t.scopeKind, t.scopeId, t.runId, t.attempt, t.action).where(sql`${t.runId} IS NOT NULL`),
 ]);
@@ -150,6 +150,9 @@ export const assistedDebt = pgTable("assisted_debt", {
   conceptId: text("concept_id").references(() => concepts.id, { onDelete: "set null" }),
   runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
   reason: text("reason").notNull(),
+  // Learner-written characters already recorded when the debt was opened. A
+  // later pass must add more than this to count as unassisted progress.
+  userCharsAtCreation: integer("user_chars_at_creation").notNull().default(0),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
@@ -157,6 +160,18 @@ export const assistedDebt = pgTable("assisted_debt", {
   index("assisted_debt_scope_idx").on(t.scopeKind, t.scopeId, t.createdAt),
   index("assisted_debt_concept_idx").on(t.conceptId),
 ]);
+
+// Lifetime attribution of characters inserted into a project, derived by
+// diffing each save against the previous stored content. It measures how much
+// writing was assisted, not the current composition of the files.
+export const codeProvenance = pgTable("code_provenance", {
+  projectId: text("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  userChars: integer("user_chars").notNull().default(0),
+  aiChars: integer("ai_chars").notNull().default(0),
+  pastedChars: integer("pasted_chars").notNull().default(0),
+  lastUserSaveAt: timestamp("last_user_save_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const feedback = pgTable("feedback", {
   id: text("id").primaryKey(),

@@ -16,6 +16,15 @@ export const AssistStatusScopeKind = {
   user: 'user',
 } as const;
 
+export type AssistStatusPlan = typeof AssistStatusPlan[keyof typeof AssistStatusPlan];
+
+
+export const AssistStatusPlan = {
+  free: 'free',
+  pro: 'pro',
+  team: 'team',
+} as const;
+
 export type AssistStatusCosts = {
   hint: number;
   explain: number;
@@ -25,6 +34,8 @@ export type AssistStatusCosts = {
 
 export interface AssistStatus {
   scopeKind: AssistStatusScopeKind;
+  plan: AssistStatusPlan;
+  unlimited: boolean;
   grant: number;
   earned: number;
   spent: number;
@@ -33,6 +44,25 @@ export interface AssistStatus {
   freeHintsRemaining: number;
   freeHintsPerDay: number;
   costs: AssistStatusCosts;
+}
+
+export type ProjectProvenanceState = typeof ProjectProvenanceState[keyof typeof ProjectProvenanceState];
+
+
+export const ProjectProvenanceState = {
+  normal: 'normal',
+  leaning: 'leaning',
+  dependent: 'dependent',
+} as const;
+
+export interface ProjectProvenance {
+  user: number;
+  ai: number;
+  pasted: number;
+  total: number;
+  ratio: number;
+  state: ProjectProvenanceState;
+  openDebt: number;
 }
 
 export interface Concept {
@@ -387,4 +417,163 @@ export interface Workspace {
   messages: Message[];
   runs: Run[];
 }
+
+export type PlanId = typeof PlanId[keyof typeof PlanId];
+
+
+export const PlanId = {
+  free: 'free',
+  pro: 'pro',
+  team: 'team',
+} as const;
+
+export interface Plan {
+  id: PlanId;
+  name: string;
+  tagline: string;
+  priceMonthlyUsd: number;
+  dayOneCredits: number;
+  dailyCredits: number;
+  dailyCap: number;
+  maxProjectsPerWorkspace: number;
+  maxRunsPer10Min: number;
+  featured: boolean;
+  features: string[];
+}
+
+export type AccountRole = typeof AccountRole[keyof typeof AccountRole];
+
+
+export const AccountRole = {
+  admin: 'admin',
+  user: 'user',
+} as const;
+
+export type AccountPlan = typeof AccountPlan[keyof typeof AccountPlan];
+
+
+export const AccountPlan = {
+  free: 'free',
+  pro: 'pro',
+  team: 'team',
+} as const;
+
+export interface Account {
+  id: string;
+  /** @nullable */
+  email?: string | null;
+  role: AccountRole;
+  plan: AccountPlan;
+  createdAt: string;
+}
+
+export type AccountRow = Account & ({
+  projectCount: number;
+  workspaceCount: number;
+  runs30d: number;
+  credits30d: number;
+  /** @nullable */
+  lastActive?: string | null;
+});
+
+export type AccountUsageAccountRole = typeof AccountUsageAccountRole[keyof typeof AccountUsageAccountRole];
+
+
+export const AccountUsageAccountRole = {
+  admin: 'admin',
+  user: 'user',
+} as const;
+
+export type AccountUsageAccountPlan = typeof AccountUsageAccountPlan[keyof typeof AccountUsageAccountPlan];
+
+
+export const AccountUsageAccountPlan = {
+  free: 'free',
+  pro: 'pro',
+  team: 'team',
+} as const;
+
+export type AccountUsageAccount = {
+  /** @nullable */
+  email?: string | null;
+  role: AccountUsageAccountRole;
+  plan: AccountUsageAccountPlan;
+};
+
+export interface AccountUsage {
+  account: AccountUsageAccount;
+  plan: Plan;
+  credits: AssistStatus;
+  projectCount: number;
+  workspaceCount: number;
+  runs30d: number;
+  generations30d: number;
+  guest: boolean;
+}
+
+export type AccountUpdateRole = typeof AccountUpdateRole[keyof typeof AccountUpdateRole];
+
+
+export const AccountUpdateRole = {
+  admin: 'admin',
+  user: 'user',
+} as const;
+
+export type AccountUpdatePlan = typeof AccountUpdatePlan[keyof typeof AccountUpdatePlan];
+
+
+export const AccountUpdatePlan = {
+  free: 'free',
+  pro: 'pro',
+  team: 'team',
+} as const;
+
+export interface AccountUpdate {
+  role?: AccountUpdateRole;
+  plan?: AccountUpdatePlan;
+}
+
+export interface GithubImportInput {
+  /** @maxLength 200 */
+  repo: string;
+  /** @maxLength 120 */
+  ref?: string;
+  /** @maxLength 400 */
+  token?: string;
+}
+
+export type GithubImportResultImportedItem = {
+  path: string;
+  size: number;
+};
+
+export type GithubImportResultSkippedItem = {
+  path: string;
+  reason: string;
+};
+
+export interface GithubImportResult {
+  repo: string;
+  ref: string;
+  truncated: boolean;
+  imported: GithubImportResultImportedItem[];
+  skipped: GithubImportResultSkippedItem[];
+}
+
+export type ListPlans200 = {
+  plans: Plan[];
+};
+
+export type ListAccountsParams = {
+limit?: number;
+};
+
+export type ListAccounts200 = {
+  accounts: AccountRow[];
+  plans: Plan[];
+};
+
+export type UpdateAccount200 = {
+  account: Account;
+};
 

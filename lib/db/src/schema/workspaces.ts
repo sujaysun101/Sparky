@@ -3,8 +3,19 @@ import { check, index, pgTable, primaryKey, text, timestamp, uniqueIndex } from 
 
 export const appUsers = pgTable("app_users", {
   id: text("id").primaryKey(),
+  // Account identity only. Learner project content stays encrypted elsewhere.
+  email: text("email"),
+  role: text("role").notNull().default("user"),
+  plan: text("plan").notNull().default("free"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("app_users_role_check", sql`${t.role} IN ('admin', 'user')`),
+  check("app_users_plan_check", sql`${t.plan} IN ('free', 'pro', 'team')`),
+  uniqueIndex("app_users_email_idx").on(t.email).where(sql`${t.email} IS NOT NULL`),
+  index("app_users_role_idx").on(t.role),
+  index("app_users_plan_idx").on(t.plan),
+]);
 
 export const workspaces = pgTable("workspaces", {
   id: text("id").primaryKey(),

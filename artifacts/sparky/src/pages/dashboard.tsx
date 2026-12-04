@@ -131,6 +131,8 @@ export default function WorkspaceDashboard() {
             </span>
           </div>
           <div className="flex items-center gap-2.5">
+            <Link href="/pricing" className="hidden rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted sm:inline" data-testid="link-pricing">Plans</Link>
+            <Link href="/account" className="hidden rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted sm:inline" data-testid="link-account">Usage</Link>
             <SettingsControls />
             <UserButton />
           </div>

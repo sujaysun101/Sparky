@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { UserButton, useUser } from "@clerk/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { getListAccountsQueryKey, useListAccounts, useUpdateAccount } from "@workspace/api-client-react";
 import {
   Activity,
   AlertTriangle,
@@ -658,7 +660,101 @@ export default function AdminPage() {
             </table>
           </div>
         </section>
+
+        <AccountsPanel />
       </main>
     </div>
+  );
+}
+
+function AccountsPanel() {
+  const qc = useQueryClient();
+  const accounts = useListAccounts(undefined, { query: { queryKey: getListAccountsQueryKey() } });
+  const update = useUpdateAccount();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(userId: string, data: { role?: "admin" | "user"; plan?: "free" | "pro" | "team" }) {
+    setError(null);
+    setNotice(null);
+    try {
+      await update.mutateAsync({ userId, data });
+      await qc.invalidateQueries({ queryKey: getListAccountsQueryKey() });
+      setNotice("Account updated. The new limits apply on the next request.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the account.");
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 text-primary" />
+          <h2 className="font-display text-base font-bold">Accounts, Roles &amp; Plans</h2>
+        </div>
+        <span className="font-mono text-[11px] text-muted-foreground">{accounts.data?.accounts.length ?? 0} accounts · admin-only</span>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        New accounts default to the <strong>user</strong> role on the <strong>Free</strong> plan. The bootstrap operator email is always an admin.
+        Admin accounts get unlimited assist credits so demos are not interrupted; every use is still recorded in the ledger.
+      </p>
+      {notice && <p role="status" className="mt-2 rounded border border-emerald-500/30 bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-200">{notice}</p>}
+      {error && <p role="alert" className="mt-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{error}</p>}
+      {accounts.isLoading && <p className="mt-3 text-sm text-muted-foreground">Loading accounts…</p>}
+      {accounts.isError && <p role="alert" className="mt-3 text-sm text-destructive">Could not load accounts. Check the API and schema push.</p>}
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-border/70 text-[11px] uppercase text-muted-foreground">
+            <tr>
+              <th className="py-2 pr-4">Account</th>
+              <th className="py-2 pr-4">Role</th>
+              <th className="py-2 pr-4">Plan</th>
+              <th className="py-2 pr-4">Projects</th>
+              <th className="py-2 pr-4">Runs 30d</th>
+              <th className="py-2">Credits 30d</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/50">
+            {(accounts.data?.accounts ?? []).map((account) => (
+              <tr key={account.id}>
+                <td className="py-2 pr-4">
+                  <p className="font-medium">{account.email ?? "no email on file"}</p>
+                  <p className="font-mono text-[10px] text-muted-foreground">{account.id}</p>
+                </td>
+                <td className="py-2 pr-4">
+                  <select
+                    aria-label={`Role for ${account.email ?? account.id}`}
+                    value={account.role}
+                    disabled={update.isPending}
+                    onChange={(e) => void change(account.id, { role: e.target.value as "admin" | "user" })}
+                    className="rounded border border-border bg-background px-2 py-1 text-xs"
+                  >
+                    <option value="user">user</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </td>
+                <td className="py-2 pr-4">
+                  <select
+                    aria-label={`Plan for ${account.email ?? account.id}`}
+                    value={account.plan}
+                    disabled={update.isPending}
+                    onChange={(e) => void change(account.id, { plan: e.target.value as "free" | "pro" | "team" })}
+                    className="rounded border border-border bg-background px-2 py-1 text-xs"
+                  >
+                    {(accounts.data?.plans ?? []).map((plan) => (
+                      <option key={plan.id} value={plan.id}>{plan.name}</option>
+                    ))}
+                  </select>
+                </td>
+                <td className="py-2 pr-4 font-mono">{account.projectCount}</td>
+                <td className="py-2 pr-4 font-mono">{account.runs30d}</td>
+                <td className="py-2 font-mono">{account.credits30d}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

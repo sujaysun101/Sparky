@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Folder, Loader2, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Folder, Github, Loader2, Trash2, X } from "lucide-react";
 
 export interface ProjectFileMeta {
   id: string;
@@ -46,6 +46,7 @@ export function FileTree({
   onSelect,
   onCreate,
   onDelete,
+  onImport,
   busy,
 }: {
   files: ProjectFileMeta[];
@@ -53,10 +54,15 @@ export function FileTree({
   onSelect: (path: string) => void;
   onCreate: (path: string) => Promise<void>;
   onDelete: (path: string) => Promise<void>;
+  onImport?: (repo: string) => Promise<string>;
   busy?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importNote, setImportNote] = useState<string | null>(null);
+  const [repo, setRepo] = useState("");
   const [newPath, setNewPath] = useState("");
   const [error, setError] = useState<string | null>(null);
   const tree = useMemo(() => buildTree(files), [files]);
@@ -80,6 +86,23 @@ export function FileTree({
       setNewPath("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the file.");
+    }
+  }
+
+  async function submitImport() {
+    const value = repo.trim();
+    if (!value || !onImport) return;
+    setError(null);
+    setImportNote(null);
+    setImportBusy(true);
+    try {
+      const note = await onImport(value);
+      setImportNote(note);
+      setRepo("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import that repository.");
+    } finally {
+      setImportBusy(false);
     }
   }
 
@@ -143,16 +166,55 @@ export function FileTree({
   return (
     <div className="flex min-h-0 w-44 shrink-0 flex-col border-r border-white/10 bg-[hsl(222_20%_16%)] text-white/80">
       <div className="flex items-center justify-between border-b border-white/10 px-2 py-1.5">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-white/45">Files</span>
-        <button
-          type="button"
-          onClick={() => { setCreating(true); setError(null); }}
-          className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] text-white/70 hover:bg-white/10"
-          data-testid="button-new-file"
-        >
-          <FilePlus2 className="h-3 w-3" aria-hidden /> New
-        </button>
+        <span className="font-mono text-[10px] uppercase tracking-wider text-white/45">Explorer</span>
+        <div className="flex items-center gap-1">
+          {onImport && (
+            <button
+              type="button"
+              onClick={() => { setImporting((v) => !v); setCreating(false); setError(null); setImportNote(null); }}
+              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] text-white/70 hover:bg-white/10"
+              data-testid="button-import-github"
+              title="Import source files from a public GitHub repository"
+            >
+              <Github className="h-3 w-3" aria-hidden /> GitHub
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setCreating(true); setImporting(false); setError(null); }}
+            className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] text-white/70 hover:bg-white/10"
+            data-testid="button-new-file"
+          >
+            <FilePlus2 className="h-3 w-3" aria-hidden /> New
+          </button>
+        </div>
       </div>
+      {importing && onImport && (
+        <form
+          className="border-b border-white/10 p-2"
+          onSubmit={(e) => { e.preventDefault(); void submitImport(); }}
+        >
+          <input
+            autoFocus
+            value={repo}
+            onChange={(e) => setRepo(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { setImporting(false); setRepo(""); } }}
+            placeholder="owner/repo"
+            aria-label="GitHub repository to import"
+            className="w-full rounded border border-white/20 bg-black/30 px-2 py-1 font-mono text-[11px] text-white outline-none focus:border-[hsl(14_78%_55%)]"
+          />
+          <div className="mt-1.5 flex items-center gap-1">
+            <button type="submit" disabled={importBusy || !repo.trim()} className="rounded bg-[hsl(14_78%_47%)] px-2 py-0.5 text-[11px] text-white disabled:opacity-50">
+              {importBusy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : "Import"}
+            </button>
+            <button type="button" onClick={() => { setImporting(false); setRepo(""); }} className="rounded px-2 py-0.5 text-[11px] text-white/60 hover:bg-white/10">
+              Cancel
+            </button>
+          </div>
+          <p className="mt-1 text-[10px] leading-4 text-white/40">Public repos only. Source text files are copied; repo code is never executed.</p>
+        </form>
+      )}
+      {importNote && <p role="status" className="border-b border-white/10 px-2 py-1 text-[10px] text-[hsl(150_45%_70%)]">{importNote}</p>}
       {creating && (
         <form
           className="border-b border-white/10 p-2"

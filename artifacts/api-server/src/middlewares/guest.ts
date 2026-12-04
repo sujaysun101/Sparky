@@ -4,6 +4,7 @@ import { getAuth } from "@clerk/express";
 import { query, transaction, uid, HttpError, ensurePersonalWorkspace, type ProjectOwner } from "../lib/store";
 import { getSiteControls, isActorSuspended } from "../lib/site-controls";
 import { checkIsAdmin } from "./admin";
+import { clerkIdentity, ensureAccount } from "../lib/accounts";
 
 declare global {
   namespace Express { interface Request { owner: ProjectOwner } }
@@ -49,8 +50,9 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       if (!isAdmin && await isActorSuspended("user", userId)) {
         throw new HttpError(403, "This account has been suspended by an administrator.");
       }
+      const identity = await clerkIdentity(userId);
+      await ensureAccount(userId, identity);
       const personalWorkspaceId = await transaction(async c => {
-        await c.query("INSERT INTO app_users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [userId]);
         const personalId = await ensurePersonalWorkspace(c, userId);
         if (typeof token === "string" && /^[a-f0-9]{64}$/.test(token)) {
           const hash = createHash("sha256").update(token).digest("hex");
