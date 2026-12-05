@@ -17,4 +17,12 @@ export interface ProjectInput {
   level: ProjectInputLevel;
   sample?: boolean;
   workspaceId?: string;
+  /**
+     * @maxLength 40
+     */
+  aiProvider?: string;
+  /**
+     * @maxLength 80
+     */
+  aiModel?: string;
 }

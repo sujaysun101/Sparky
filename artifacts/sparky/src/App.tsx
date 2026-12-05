@@ -9,6 +9,7 @@ import Home, { Logo } from '@/pages/home';
 import WorkspaceDashboard from '@/pages/dashboard';
 import WorkspacePage from '@/pages/workspace';
 import GuestWorkspacePage from '@/pages/guest-workspace';
+import OnboardingPage from '@/pages/onboarding';
 import InvitePage from '@/pages/invite';
 import AdminPage from '@/pages/admin';
 import PricingPage from '@/pages/pricing';
@@ -113,6 +114,9 @@ function Router() {
     } else if (path === '/workspace') {
       routeKey = 'workspace';
       page = <GuestWorkspacePage />;
+    } else if (path === '/onboarding') {
+      routeKey = 'onboarding';
+      page = <OnboardingPage />;
     } else if (path === '/pricing') {
       routeKey = 'pricing';
       page = <PricingPage />;
@@ -126,6 +130,9 @@ function Router() {
   } else if (path === '/workspace') {
     routeKey = 'workspace';
     page = <WorkspaceHubRoute />;
+  } else if (path === '/onboarding') {
+    routeKey = 'onboarding';
+    page = <OnboardingPage />;
   } else if (path === '/user-portal') {
     routeKey = 'user-portal';
     page = <Redirect to="/workspace" />;

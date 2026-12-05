@@ -39,6 +39,17 @@ async function ensureAdminTables() {
       -- drizzle-kit push cannot diff a CHECK constraint, so widen the ledger
       -- action set here. This keeps admin demo rows writable on a database that
       -- was created before admin_free existed.
+      -- Project rows created before tutor model selection existed need the
+      -- columns added. drizzle-kit push handles fresh databases; this keeps an
+      -- already-deployed database readable on startup.
+      DO $$
+      BEGIN
+        IF to_regclass('public.projects') IS NOT NULL THEN
+          ALTER TABLE projects ADD COLUMN IF NOT EXISTS ai_provider text;
+          ALTER TABLE projects ADD COLUMN IF NOT EXISTS ai_model text;
+        END IF;
+      END $$;
+
       DO $$
       BEGIN
         IF to_regclass('public.assist_ledger') IS NOT NULL THEN

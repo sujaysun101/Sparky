@@ -476,6 +476,8 @@ components:
         completedTasks: {type: integer}
         totalTasks: {type: integer}
         planSource: {type: string}
+        aiProvider: {type: ["string", "null"]}
+        aiModel: {type: ["string", "null"]}
         workspaceId: {type: ["string", "null"]}
         workspaceName: {type: ["string", "null"]}
         workspaceKind: {type: ["string", "null"], enum: [personal, team, null]}
@@ -488,6 +490,8 @@ components:
         level: {type: string, enum: [beginner, intermediate, advanced]}
         sample: {type: boolean}
         workspaceId: {type: string}
+        aiProvider: {type: string, maxLength: 40}
+        aiModel: {type: string, maxLength: 80}
     TeamWorkspaceInput:
       type: object
       required: [name]

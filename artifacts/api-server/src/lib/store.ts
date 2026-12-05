@@ -141,6 +141,8 @@ export async function projectList(owner: ProjectOwner) {
   return ListProjectsResponse.parse(rows.map(p => ({
     id: p.id, title: decryptText(p.title), idea: decryptText(p.idea), language: p.language, level: p.level, createdAt: p.created_at.toISOString(),
     planSource: p.plan_source, totalTasks: p.total_tasks, completedTasks: p.completed_tasks,
+    aiProvider: p.ai_provider ?? null,
+    aiModel: p.ai_model ?? null,
     workspaceId: p.workspace_id ?? null,
     workspaceName: p.workspace_name ?? (p.user_id ? "Personal workspace" : null),
     workspaceKind: p.workspace_kind ?? (p.user_id ? "personal" : null),

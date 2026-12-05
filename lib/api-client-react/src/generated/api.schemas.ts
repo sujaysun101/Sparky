@@ -106,6 +106,10 @@ export interface Project {
   totalTasks: number;
   planSource: string;
   /** @nullable */
+  aiProvider: string | null;
+  /** @nullable */
+  aiModel: string | null;
+  /** @nullable */
   workspaceId: string | null;
   /** @nullable */
   workspaceName: string | null;
@@ -146,6 +150,14 @@ export interface ProjectInput {
   level: ProjectInputLevel;
   sample?: boolean;
   workspaceId?: string;
+  /**
+     * @maxLength 40
+     */
+  aiProvider?: string;
+  /**
+     * @maxLength 80
+     */
+  aiModel?: string;
 }
 
 export interface TeamWorkspaceInput {

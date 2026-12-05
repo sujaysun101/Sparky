@@ -19,6 +19,8 @@ export const projects = pgTable("projects", {
   language: text("language").notNull(),
   level: text("level").notNull(),
   planSource: text("plan_source").notNull(),
+  aiProvider: text("ai_provider"),
+  aiModel: text("ai_model"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   index("projects_guest_idx").on(t.guestId),

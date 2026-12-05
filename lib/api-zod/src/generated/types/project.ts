@@ -17,6 +17,10 @@ export interface Project {
   totalTasks: number;
   planSource: string;
   /** @nullable */
+  aiProvider: string | null;
+  /** @nullable */
+  aiModel: string | null;
+  /** @nullable */
   workspaceId: string | null;
   /** @nullable */
   workspaceName: string | null;

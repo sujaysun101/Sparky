@@ -142,6 +142,8 @@ export const ListProjectsResponseItem = zod.object({
   "completedTasks": zod.number().int(),
   "totalTasks": zod.number().int(),
   "planSource": zod.string(),
+  "aiProvider": zod.string().nullable(),
+  "aiModel": zod.string().nullable(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string().nullable(),
   "workspaceKind": zod.union([zod.literal('personal'),zod.literal('team'),zod.literal(null)]).nullable()
@@ -159,7 +161,9 @@ export const CreateProjectBody = zod.object({
   "language": zod.enum(['JavaScript', 'Python', 'TypeScript', 'HTML/CSS', 'React', 'SQL', 'Java', 'C++']),
   "level": zod.enum(['beginner', 'intermediate', 'advanced']),
   "sample": zod.boolean().optional(),
-  "workspaceId": zod.string().optional()
+  "workspaceId": zod.string().optional(),
+  "aiProvider": zod.string().max(40).optional(),
+  "aiModel": zod.string().max(80).optional()
 })
 
 export const CreateProjectResponse = zod.object({
@@ -173,6 +177,8 @@ export const CreateProjectResponse = zod.object({
   "completedTasks": zod.number().int(),
   "totalTasks": zod.number().int(),
   "planSource": zod.string(),
+  "aiProvider": zod.string().nullable(),
+  "aiModel": zod.string().nullable(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string().nullable(),
   "workspaceKind": zod.union([zod.literal('personal'),zod.literal('team'),zod.literal(null)]).nullable()
@@ -267,6 +273,8 @@ export const GetWorkspaceResponse = zod.object({
   "completedTasks": zod.number().int(),
   "totalTasks": zod.number().int(),
   "planSource": zod.string(),
+  "aiProvider": zod.string().nullable(),
+  "aiModel": zod.string().nullable(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string().nullable(),
   "workspaceKind": zod.union([zod.literal('personal'),zod.literal('team'),zod.literal(null)]).nullable()
@@ -365,6 +373,8 @@ export const MoveProjectToWorkspaceResponse = zod.object({
   "completedTasks": zod.number().int(),
   "totalTasks": zod.number().int(),
   "planSource": zod.string(),
+  "aiProvider": zod.string().nullable(),
+  "aiModel": zod.string().nullable(),
   "workspaceId": zod.string().nullable(),
   "workspaceName": zod.string().nullable(),
   "workspaceKind": zod.union([zod.literal('personal'),zod.literal('team'),zod.literal(null)]).nullable()

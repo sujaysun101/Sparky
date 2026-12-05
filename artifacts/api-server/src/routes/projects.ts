@@ -107,8 +107,8 @@ router.post("/projects", async (req, res): Promise<void> => {
   const taskIds = selectedPlan.milestones.map(m => m.tasks.map(() => uid()));
   await transaction(async c => {
     const rawIdea = input.sample ? "Build a simple expense tracker." : input.idea;
-    await c.query("INSERT INTO projects (id,guest_id,user_id,workspace_id,created_by,title,idea,language,level,plan_source) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9)",
-      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, encryptText(selectedPlan.title), encryptText(rawIdea), input.language, input.level, input.sample ? "curated" : "ai"]);
+    await c.query("INSERT INTO projects (id,guest_id,user_id,workspace_id,created_by,title,idea,language,level,plan_source,ai_provider,ai_model) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [projectId, projectGuestId, projectWorkspaceId, req.owner.kind === "user" ? req.owner.id : null, encryptText(selectedPlan.title), encryptText(rawIdea), input.language, input.level, input.sample ? "curated" : "ai", input.aiProvider ?? null, input.aiModel ?? null]);
     for (let mi = 0; mi < selectedPlan.milestones.length; mi++) {
       const m = selectedPlan.milestones[mi]!;
       const mid = uid();
@@ -154,7 +154,7 @@ router.post("/projects", async (req, res): Promise<void> => {
     actorRawId: req.owner.id,
     eventType: "project.created",
     status: "ok",
-    metadata: { language: input.language, level: input.level, sample: Boolean(input.sample) },
+    metadata: { language: input.language, level: input.level, sample: Boolean(input.sample), aiProvider: input.aiProvider ?? null, aiModel: input.aiModel ?? null },
   });
   res.status(201).json(await workspace(projectId, req.owner));
 });

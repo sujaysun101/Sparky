@@ -38,6 +38,7 @@ import { playCompletionChime, useSettings } from "@/lib/settings";
 import { TracePanel } from "@/components/trace-panel";
 import { Logo } from "@/pages/home";
 import { errMsg, newKey, readBackup, writeBackup } from "@/lib/sparky";
+import { modelLabel } from "@/lib/ai-models";
 
 type Tab = "plan" | "code" | "tutor" | "how";
 type SaveState = "idle" | "unsaved" | "saving" | "saved" | "failed";
@@ -480,7 +481,7 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
           <p className="mt-1 text-sm text-muted-foreground">{errMsg(ws.error)}</p>
           <div className="mt-4 flex justify-center gap-2">
             <button data-testid="button-retry-workspace" onClick={() => ws.refetch()} className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"><RotateCw className="h-4 w-4" aria-hidden /> Retry</button>
-            <Link href="/" className="rounded-md border border-border px-3 py-1.5 text-sm">All projects</Link>
+            <Link href="/workspace" className="rounded-md border border-border px-3 py-1.5 text-sm">All projects</Link>
           </div>
         </div>
       </div>
@@ -496,11 +497,14 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   return (
     <div className="flex h-[100dvh] flex-col">
       <header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2.5">
-        <Link href="/" aria-label="Back to projects" data-testid="link-back" className="rounded p-1 hover:bg-muted"><ArrowLeft className="h-4 w-4" /></Link>
+        <Link href="/workspace" aria-label="Back to dashboard" data-testid="link-back" className="rounded p-1 hover:bg-muted"><ArrowLeft className="h-4 w-4" /></Link>
         <div className="hidden sm:block"><Logo /></div>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-medium" data-testid="text-project-title">{project.title}</h1>
-          <p className="font-mono text-[11px] text-muted-foreground">{project.language} · {project.level} · {project.planSource === "curated" ? "curated plan" : "AI plan · may need verification"}</p>
+          <p className="font-mono text-[11px] text-muted-foreground">
+            {project.language} · {project.level} · {project.planSource === "curated" ? "curated plan" : "AI plan · may need verification"}
+            {project.aiModel ? ` · ${modelLabel(project.aiProvider, project.aiModel)}` : ""}
+          </p>
         </div>
         <SettingsControls compact />
         <button
