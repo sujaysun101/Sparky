@@ -91,6 +91,7 @@ router.post("/projects", async (req, res): Promise<void> => {
           Respect the preferred language. No arbitrary code execution. Return JSON:
           {"title":"short project title","milestones":[{"title":"milestone","tasks":[{"title":"task","description":"actionable instruction","concepts":[{"name":"concept","why":"its relevance"}]}]}]}`,
           input,
+          { providerId: input.aiProvider ?? null, modelId: input.aiModel ?? null },
         ));
         break;
       } catch (err) {

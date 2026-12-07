@@ -44,7 +44,7 @@ async function processRun(runId: string, simulate: boolean) {
     stepId = await event(runId, "database", "running", "Loading only this learner's project, selected task and conversation.", attempt, {
       received: { runId, projectId: run.project_id, taskId: run.task_id ?? null },
     });
-    const projectRow = (await query("SELECT title,idea,language,level,guest_id,created_by,user_id FROM projects WHERE id=$1", [run.project_id])).rows[0];
+    const projectRow = (await query("SELECT title,idea,language,level,guest_id,created_by,user_id,ai_provider,ai_model FROM projects WHERE id=$1", [run.project_id])).rows[0];
     const project = projectRow ? {
       title: decryptText(projectRow.title),
       idea: decryptText(projectRow.idea),
@@ -67,9 +67,11 @@ async function processRun(runId: string, simulate: boolean) {
     });
     let output: unknown;
     let aiUsage: { model: string; inputTokens: number; outputTokens: number; totalTokens: number; costUsd: number } | undefined;
+    const providerId = projectRow?.ai_provider ?? null;
+    const modelId = projectRow?.ai_model ?? null;
     for (let providerAttempt = 0; providerAttempt < 3; providerAttempt++) {
       const aiInputSummary = { mode: run.mode, language: project?.language, level: project?.level, question: plainQuestion, openPath: tutorContext.openFilePath, filesInMap: tutorContext.fileMap.length, directImports: tutorContext.directImports.map(f => f.path), codeChars: plainCode.length, historyMessages: history.length };
-      stepId = await event(runId, "ai", "running", simulate ? "Controlled demo: intentionally failing the AI step before any external request." : "Requesting contextual guidance from Gemini.", attempt, {
+      stepId = await event(runId, "ai", "running", simulate ? "Controlled demo: intentionally failing the AI step before any external request." : `Requesting contextual guidance from ${providerId ?? "gemini"}.`, attempt, {
         received: aiInputSummary,
       });
       try {
@@ -88,10 +90,11 @@ async function processRun(runId: string, simulate: boolean) {
           nextStep:string, codeExample?:string (only if mode solution or generate), concepts:string[], commonMistakes:string[],
           nextTopicsToLearn:string[], encouragement:string. Keep the explanation focused and the guidance friendly.`,
           { project, task, history, question: plainQuestion, code: plainCode, mode: run.mode, openPath: tutorContext.openFilePath, fileMap: tutorContext.fileMap, directImports: tutorContext.directImports, contextNote: tutorContext.note, omittedFiles: tutorContext.omittedFiles },
+          { providerId: projectRow?.ai_provider ?? null, modelId: projectRow?.ai_model ?? null },
         );
         output = result.data;
         aiUsage = result.usage;
-        await finish(stepId, "completed", "Gemini returned a response. Its content must be validated before use.", {
+        await finish(stepId, "completed", `Tutor AI (${modelId ?? providerId ?? "default"}) returned a response. Its content must be validated before use.`, {
           ...aiUsage,
           received: aiInputSummary,
           sent: output,
