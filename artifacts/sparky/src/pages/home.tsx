@@ -21,24 +21,28 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
       <header className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-5 sm:px-8">
         <Logo />
         <div className="flex items-center gap-2.5">
-          {guestPreview ? (
-            <span className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-medium text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
-              Local guest preview
-            </span>
-          ) : (
-            <nav aria-label="Account" className="flex items-center gap-2">
-              {accountMode ? (
-                <Link href="/workspace" className="focus-ring inline-flex items-center rounded-md bg-primary px-3.5 py-1.5 text-sm font-semibold text-primary-foreground transition-colors hover:opacity-90">
-                  Open workspace
+          <nav aria-label="Account" className="flex items-center gap-2">
+            {guestPreview && (
+              <span className="hidden items-center gap-2 rounded-full border border-border/80 bg-card/80 px-3 py-1.5 text-xs font-medium text-muted-foreground lg:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
+                Local guest preview
+              </span>
+            )}
+            {accountMode ? (
+              <Link href="/workspace" className="focus-ring inline-flex items-center rounded-md bg-primary px-3.5 py-1.5 text-sm font-semibold text-primary-foreground transition-colors hover:opacity-90">
+                Open workspace
+              </Link>
+            ) : (
+              <>
+                <Link href="/sign-in" data-testid="link-sign-in" className="focus-ring inline-flex items-center rounded-md px-3.5 py-1.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted">
+                  Sign in
                 </Link>
-              ) : (
                 <Link href="/sign-up" data-testid="link-sign-up" className="focus-ring inline-flex items-center rounded-md bg-primary px-3.5 py-1.5 text-sm font-semibold text-primary-foreground transition-colors hover:opacity-90">
-                  Get started
+                  Create account
                 </Link>
-              )}
-            </nav>
-          )}
+              </>
+            )}
+          </nav>
         </div>
       </header>
 
@@ -185,6 +189,8 @@ export default function Home({ accountMode = false }: { accountMode?: boolean })
           <div className="flex items-center gap-4">
             <Link href="/pricing" className="hover:text-foreground">Plans</Link>
             <Link href={accountMode || guestPreview ? "/workspace" : "/sign-up"} className="hover:text-foreground">Workspace</Link>
+            {!accountMode && <Link href="/sign-in" className="hover:text-foreground">Sign in</Link>}
+            {!accountMode && <Link href="/sign-up" className="hover:text-foreground">Create account</Link>}
             <span>Learn by building.</span>
           </div>
         </div>

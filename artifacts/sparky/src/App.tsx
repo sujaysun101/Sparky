@@ -19,6 +19,7 @@ import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
+  Link,
   Redirect,
   useLocation,
   Router as WouterRouter,
@@ -123,6 +124,12 @@ function Router() {
     } else if (path === '/account') {
       routeKey = 'account';
       page = <AccountPage />;
+    } else if (path === '/sign-in') {
+      routeKey = 'sign-in';
+      page = <GuestAuthPage mode="sign-in" />;
+    } else if (path === '/sign-up') {
+      routeKey = 'sign-up';
+      page = <GuestAuthPage mode="sign-up" />;
     }
   } else if (path === '/') {
     routeKey = 'home';
@@ -200,6 +207,67 @@ function consumePendingInvite(): string | null {
   if (!pendingInvite) return null;
   sessionStorage.removeItem("sparky.pendingInvite");
   return /^[a-f0-9]{64}$/.test(pendingInvite) ? `/invite/${pendingInvite}` : null;
+}
+
+// Local guest preview has no Clerk instance, so sign-in/sign-up cannot create
+// real accounts here. This page keeps those entry points honest instead of
+// dead-ending: it explains the preview and sends the visitor into the guest
+// workspace, which is how the app runs locally. In production (guestOnly off)
+// the real Clerk SignIn/SignUp pages below are used instead.
+function GuestAuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
+  const isSignUp = mode === 'sign-up';
+  return (
+    <main className="min-h-[100dvh] bg-background px-4 py-6 sm:px-8 sm:py-8">
+      <div className="mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-xl flex-col">
+        <div className="mb-10 flex items-center justify-between">
+          <Logo />
+          <Link href="/" className="text-xs font-medium text-muted-foreground hover:text-foreground">
+            Back to home
+          </Link>
+        </div>
+        <section className="surface-shadow rounded-2xl border border-card-border/90 bg-card p-6 sm:p-8" aria-labelledby="guest-auth-heading">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[.18em] text-primary">
+            {isSignUp ? 'Create account' : 'Sign in'}
+          </p>
+          <h1 id="guest-auth-heading" className="font-display mt-2 text-2xl font-bold">
+            {isSignUp ? 'Accounts are not enabled in this local preview' : 'Sign-in is not enabled in this local preview'}
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            This local build runs without an accounts service (Clerk), so there is no real
+            sign-in here yet. You can keep building right away in the guest workspace —
+            projects are saved in this browser session. In the deployed app, this page is
+            where Clerk sign-in and sign-up happen.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              href="/workspace"
+              data-testid="link-guest-workspace"
+              className="focus-ring inline-flex items-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Continue as guest
+            </Link>
+            <Link
+              href="/onboarding?sample=1"
+              className="focus-ring inline-flex items-center rounded-full border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+            >
+              Try a guided project
+            </Link>
+          </div>
+          <p className="mt-6 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
+            {isSignUp ? (
+              <>Already have an account?{' '}
+                <Link href="/sign-in" className="font-semibold text-primary hover:underline">Sign in</Link>
+              </>
+            ) : (
+              <>New to Sparky?{' '}
+                <Link href="/sign-up" className="font-semibold text-primary hover:underline">Create an account</Link>
+              </>
+            )}
+          </p>
+        </section>
+      </div>
+    </main>
+  );
 }
 
 function SignInPage() {
