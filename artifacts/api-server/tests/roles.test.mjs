@@ -15,6 +15,7 @@ import {
   planFor,
   resolveRole,
 } from "../src/lib/roles.ts";
+import { hasTeamOwnerAccess } from "../src/lib/workspace-access.ts";
 
 test("the bootstrap operator email is always an admin", () => {
   assert.equal(BOOTSTRAP_ADMIN_EMAIL, "sujay9sundar@gmail.com");
@@ -99,4 +100,11 @@ test("guest unlimited credits require both the preview and the demo flag", () =>
   } finally {
     restore();
   }
+});
+
+test("workspace access requires an owner membership in a team", () => {
+  assert.equal(hasTeamOwnerAccess({ kind: "team", role: "owner" }), true);
+  assert.equal(hasTeamOwnerAccess({ kind: "team", role: "member" }), false);
+  assert.equal(hasTeamOwnerAccess({ kind: "personal", role: "owner" }), false);
+  assert.equal(hasTeamOwnerAccess(undefined), false);
 });

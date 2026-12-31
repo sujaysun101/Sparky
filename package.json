@@ -4,13 +4,14 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "preinstall": "sh -c 'case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
+    "preinstall": "node -e \"if (!/^pnpm\\//.test(process.env.npm_config_user_agent || '')) { console.error('Use pnpm instead'); process.exit(1); }\"",
     "dev": "pnpm --parallel --filter @workspace/api-server --filter @workspace/sparky run dev",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "build:workspace": "pnpm run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
-    "test": "pnpm --filter @workspace/api-server test"
+    "test": "pnpm --filter @workspace/api-server test",
+    "test:integration": "pnpm --filter @workspace/api-server test:integration"
   },
   "dependencies": {
     "@replit/connectors-sdk": "^0.4.3"
