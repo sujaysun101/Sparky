@@ -10,6 +10,9 @@ declare global {
   namespace Express { interface Request { owner: ProjectOwner } }
 }
 const buckets = new Map<string, { count: number; reset: number }>();
+const PERSONAL_WS_TTL_MS = 10 * 60_000;
+const PERSONAL_WS_MAX = 5_000;
+const personalWorkspaceCache = new Map<string, { workspaceId: string; expiresAt: number }>();
 
 // Guest-only previews do not mount clerkMiddleware, so getAuth would throw.
 function safeUserId(req: Request): string | null {
@@ -43,23 +46,35 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
       bucket.count++;
       if (bucket.count > 300) throw new HttpError(429, "Too many requests. Please wait a minute.");
     } else buckets.set(ip, { count: 1, reset: now + 60000 });
+    const isWrite = !["GET", "HEAD", "OPTIONS"].includes(req.method);
     const userId = safeUserId(req);
-    const isAdmin = await checkIsAdmin(userId);
     const controls = await getSiteControls();
-    if (controls.maintenanceMode && !isAdmin && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    let isAdminChecked: boolean | undefined;
+    const getIsAdmin = async () => {
+      if (isAdminChecked === undefined) isAdminChecked = await checkIsAdmin(userId);
+      return isAdminChecked;
+    };
+    if (controls.maintenanceMode && isWrite && !(await getIsAdmin())) {
       throw new HttpError(503, "Sparky is temporarily in maintenance mode. Please try again shortly.");
     }
     let token: unknown = req.cookies?.sparky_guest;
     if (userId) {
-      if (!isAdmin && await isActorSuspended("user", userId)) {
+      if (await isActorSuspended("user", userId) && !(await getIsAdmin())) {
         throw new HttpError(403, "This account has been suspended by an administrator.");
+      }
+      const hasGuestToken = typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
+      const cachedWs = personalWorkspaceCache.get(userId);
+      if (!hasGuestToken && cachedWs && cachedWs.expiresAt > now) {
+        req.owner = { kind: "user", id: userId, personalWorkspaceId: cachedWs.workspaceId };
+        next();
+        return;
       }
       const identity = await clerkIdentity(userId);
       await ensureAccount(userId, identity);
       const personalWorkspaceId = await transaction(async c => {
         const personalId = await ensurePersonalWorkspace(c, userId);
-        if (typeof token === "string" && /^[a-f0-9]{64}$/.test(token)) {
-          const hash = createHash("sha256").update(token).digest("hex");
+        if (hasGuestToken) {
+          const hash = createHash("sha256").update(token as string).digest("hex");
           const session = (await c.query("SELECT id FROM guest_sessions WHERE token_hash=$1 AND expires_at>now()", [hash])).rows[0];
           if (session) {
             await c.query(
@@ -70,6 +85,20 @@ export async function guest(req: Request, res: Response, next: NextFunction) {
         }
         return personalId;
       });
+      if (hasGuestToken) {
+        res.clearCookie("sparky_guest", { path: "/" });
+        if (req.cookies) delete req.cookies.sparky_guest;
+      }
+      if (personalWorkspaceCache.size >= PERSONAL_WS_MAX) {
+        for (const [key, value] of personalWorkspaceCache) {
+          if (value.expiresAt <= now) personalWorkspaceCache.delete(key);
+        }
+        if (personalWorkspaceCache.size >= PERSONAL_WS_MAX) {
+          const oldest = personalWorkspaceCache.keys().next().value;
+          if (oldest !== undefined) personalWorkspaceCache.delete(oldest);
+        }
+      }
+      personalWorkspaceCache.set(userId, { workspaceId: personalWorkspaceId, expiresAt: now + PERSONAL_WS_TTL_MS });
       req.owner = { kind: "user", id: userId, personalWorkspaceId };
       next();
       return;

@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { requireAdmin } from "../middlewares/admin";
+import { invalidateAdminCache, requireAdmin } from "../middlewares/admin";
 import { guest } from "../middlewares/guest";
 import { HttpError, query } from "../lib/store";
 import { assistStatus } from "../lib/assist";
@@ -76,6 +76,7 @@ router.patch("/admin/accounts/:userId", requireAdmin, async (req, res): Promise<
   let updated = existing;
   if (body.role !== undefined) {
     updated = (await setAccountRole(userId, normalizeRole(body.role))) ?? updated;
+    invalidateAdminCache(userId);
   }
   if (body.plan !== undefined) {
     updated = (await setAccountPlan(userId, normalizePlan(body.plan))) ?? updated;

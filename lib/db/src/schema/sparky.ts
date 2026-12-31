@@ -7,7 +7,9 @@ export const guestSessions = pgTable("guest_sessions", {
   tokenHash: text("token_hash").notNull().unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});
+}, t => [
+  index("guest_sessions_expires_idx").on(t.expiresAt),
+]);
 export const projects = pgTable("projects", {
   id: text("id").primaryKey(),
   guestId: text("guest_id").references(() => guestSessions.id, { onDelete: "cascade" }),
@@ -33,7 +35,9 @@ export const milestones = pgTable("milestones", {
   projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   position: integer("position").notNull(),
-});
+}, t => [
+  index("milestones_project_idx").on(t.projectId),
+]);
 export const tasks = pgTable("tasks", {
   id: text("id").primaryKey(),
   milestoneId: text("milestone_id").notNull().references(() => milestones.id, { onDelete: "cascade" }),
@@ -42,7 +46,9 @@ export const tasks = pgTable("tasks", {
   concepts: jsonb("concepts").notNull(),
   completed: boolean("completed").notNull().default(false),
   position: integer("position").notNull(),
-});
+}, t => [
+  index("tasks_milestone_idx").on(t.milestoneId),
+]);
 // Stable concept identity. Tasks still carry free-text concepts for backward
 // compatibility; mastery, debt and course nodes join through this table.
 export const concepts = pgTable("concepts", {
@@ -98,6 +104,7 @@ export const runs = pgTable("runs", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   uniqueIndex("runs_idempotency_idx").on(t.projectId, t.idempotencyKey),
+  index("runs_project_created_idx").on(t.projectId, t.createdAt),
   check("runs_mode_check", sql`${t.mode} IN ('hint', 'explain', 'solution', 'generate')`),
 ]);
 export const tutorMessages = pgTable("tutor_messages", {
@@ -108,7 +115,10 @@ export const tutorMessages = pgTable("tutor_messages", {
   content: text("content").notNull(),
   guidance: jsonb("guidance"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, t => [uniqueIndex("messages_run_role_idx").on(t.runId, t.role)]);
+}, t => [
+  uniqueIndex("messages_run_role_idx").on(t.runId, t.role),
+  index("tutor_messages_project_created_idx").on(t.projectId, t.createdAt),
+]);
 export const runEvents = pgTable("run_events", {
   id: text("id").primaryKey(),
   runId: text("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
