@@ -15,9 +15,25 @@ app.set("trust proxy", 1);
 // Local guest preview: skip Clerk entirely. Mirrors VITE_GUEST_ONLY on the web build.
 const guestOnly = process.env.GUEST_ONLY === "1";
 
+const STATIC_ASSET_RE = /^\/(?:assets\/|favicon\.|robots\.txt$|manifest\.webmanifest$|.*\.(?:js|css|map|png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|eot)$)/i;
+
+const publicDir = process.env.PUBLIC_DIR
+  ? path.resolve(process.env.PUBLIC_DIR)
+  : path.resolve(process.cwd(), "public");
+const hasPublicDir = fs.existsSync(publicDir);
+
 app.use(
   pinoHttp({
     logger,
+    customLogLevel(req, res, err) {
+      if (err || res.statusCode >= 500) return "error";
+      if (res.statusCode >= 400) return "warn";
+      const urlPath = req.url?.split("?")[0] ?? "";
+      if (urlPath === "/api/healthz" || STATIC_ASSET_RE.test(urlPath)) {
+        return "silent";
+      }
+      return "info";
+    },
     serializers: {
       req(req) {
         return {
@@ -35,6 +51,24 @@ app.use(
   }),
 );
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
+if (hasPublicDir) {
+  app.use(
+    "/assets",
+    express.static(path.join(publicDir, "assets"), {
+      maxAge: "1y",
+      immutable: true,
+    }),
+  );
+  app.use(
+    express.static(publicDir, {
+      setHeaders(res, filePath) {
+        if (path.basename(filePath) === "index.html") {
+          res.setHeader("Cache-Control", "no-cache");
+        }
+      },
+    }),
+  );
+}
 app.use(cookieParser());
 app.use(express.json({ limit: "64kb" }));
 if (!guestOnly) {
@@ -48,13 +82,10 @@ if (!guestOnly) {
 
 app.use("/api", router);
 
-const publicDir = process.env.PUBLIC_DIR
-  ? path.resolve(process.env.PUBLIC_DIR)
-  : path.resolve(process.cwd(), "public");
-if (fs.existsSync(publicDir)) {
-  app.use(express.static(publicDir));
+if (hasPublicDir) {
   app.get("/{*path}", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(publicDir, "index.html"));
   });
 }

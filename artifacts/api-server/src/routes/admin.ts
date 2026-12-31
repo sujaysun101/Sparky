@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAdmin } from "../middlewares/admin";
 import { query, HttpError } from "../lib/store";
 import { anonymizeActor, isEncryptionEnabled } from "../lib/crypto";
-import { getSiteControls, invalidateSiteControlsCache, recordActivity } from "../lib/site-controls";
+import { getSiteControls, invalidateSiteControlsCache, invalidateSuspendedActorsCache, recordActivity } from "../lib/site-controls";
 
 const router: IRouter = Router();
 
@@ -292,6 +292,7 @@ router.post("/admin/actors/:actorHash/suspend", async (req, res, next) => {
        ON CONFLICT (actor_hash) DO UPDATE SET reason = EXCLUDED.reason, suspended_at = now()`,
       [actorHash, reason],
     );
+    invalidateSuspendedActorsCache();
     await recordActivity({
       actorKind: "system",
       actorRawId: "admin",
@@ -309,6 +310,7 @@ router.delete("/admin/actors/:actorHash/suspend", async (req, res, next) => {
   try {
     const actorHash = actorHashParam(req.params.actorHash);
     await query("DELETE FROM suspended_actors WHERE actor_hash=$1", [actorHash]);
+    invalidateSuspendedActorsCache();
     await recordActivity({
       actorKind: "system",
       actorRawId: "admin",

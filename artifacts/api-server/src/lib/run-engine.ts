@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { generateJsonWithUsage, guidanceSchema, ProviderFailure } from "./ai";
 import { query, transaction, uid } from "./store";
 import { logger } from "./logger";
@@ -9,6 +10,13 @@ import { refundAssist } from "./assist";
 import { openAssistedDebt } from "./provenance-db";
 
 export const workerId = uid();
+export const runEmitter = new EventEmitter();
+runEmitter.setMaxListeners(0);
+
+export function notifyRun(runId: string) {
+  runEmitter.emit(`run:${runId}`);
+}
+
 const active = new Set<string>();
 const labels: Record<string, string> = {
   browser: "Learner's browser", validation: "Express validates request", database: "PostgreSQL saves message & loads context",
@@ -18,14 +26,15 @@ export async function event(runId: string, step: string, status: string, summary
   const id = uid();
   await query("INSERT INTO run_events (id,run_id,step,label,status,started_at,summary,attempt,details) VALUES ($1,$2,$3,$4,$5,clock_timestamp(),$6,$7,$8)",
     [id, runId, step, labels[step] || step, status, summary, attempt, details ? JSON.stringify(details) : null]);
+  notifyRun(runId);
   return id;
 }
 export async function finish(id: string, status: string, summary: string, details?: Record<string, unknown>) {
-  if (details !== undefined) {
-    await query("UPDATE run_events SET status=$2,ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-started_at))*1000)::integer,summary=$3,details=$4 WHERE id=$1", [id, status, summary, JSON.stringify(details)]);
-  } else {
-    await query("UPDATE run_events SET status=$2,ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-started_at))*1000)::integer,summary=$3 WHERE id=$1", [id, status, summary]);
-  }
+  const { rows } = details !== undefined
+    ? await query("UPDATE run_events SET status=$2,ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-started_at))*1000)::integer,summary=$3,details=$4 WHERE id=$1 RETURNING run_id", [id, status, summary, JSON.stringify(details)])
+    : await query("UPDATE run_events SET status=$2,ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (clock_timestamp()-started_at))*1000)::integer,summary=$3 WHERE id=$1 RETURNING run_id", [id, status, summary]);
+  const runId = rows[0]?.run_id as string | undefined;
+  if (runId) notifyRun(runId);
 }
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export function launchRun(id: string, simulate: boolean) {
@@ -139,6 +148,7 @@ async function processRun(runId: string, simulate: boolean) {
       })]);
       await c.query("UPDATE runs SET status='completed',error=NULL,updated_at=now() WHERE id=$1", [runId]);
     });
+    notifyRun(runId);
     await recordActivity({
       actorKind,
       actorRawId,
@@ -158,6 +168,7 @@ async function processRun(runId: string, simulate: boolean) {
         if (stepId) await c.query("UPDATE run_events SET status='failed',ended_at=clock_timestamp(),duration_ms=GREATEST(0,EXTRACT(EPOCH FROM(clock_timestamp()-started_at))*1000)::integer,summary=$2 WHERE id=$1 AND status IN ('running','retrying')", [stepId, message]);
         await c.query("UPDATE runs SET status='failed',error=$2,updated_at=now() WHERE id=$1", [runId, message]);
       });
+      notifyRun(runId);
     } catch {
       logger.error({ runId, category: "database_unavailable" }, "Unable to persist terminal run state; stale-run recovery will mark it interrupted");
     }

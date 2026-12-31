@@ -59,11 +59,25 @@ export async function getSiteControls(): Promise<SiteControls> {
   }
 }
 
+const SUSPENDED_TTL_MS = 15_000;
+let cachedSuspended: { set: Set<string>; expiresAt: number } | null = null;
+
+export function invalidateSuspendedActorsCache() {
+  cachedSuspended = null;
+}
+
 export async function isActorSuspended(kind: "user" | "guest", rawId: string): Promise<boolean> {
   try {
     const hash = anonymizeActor(kind, rawId);
-    const { rows } = await query("SELECT actor_hash FROM suspended_actors WHERE actor_hash=$1", [hash]);
-    return rows.length > 0;
+    const now = Date.now();
+    if (!cachedSuspended || cachedSuspended.expiresAt <= now) {
+      const { rows } = await query("SELECT actor_hash FROM suspended_actors");
+      cachedSuspended = {
+        set: new Set(rows.map((r) => r.actor_hash as string)),
+        expiresAt: now + SUSPENDED_TTL_MS,
+      };
+    }
+    return cachedSuspended.set.has(hash);
   } catch {
     return false;
   }

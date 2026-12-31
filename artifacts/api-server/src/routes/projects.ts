@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { guest } from "../middlewares/guest";
 import { query, uid, transaction, ownedProject, ownedRun, runView, workspace, projectList, recoverInterrupted, HttpError } from "../lib/store";
 import { curatedPlan, generateJson, planSchema, ProviderFailure } from "../lib/ai";
-import { launchRun, workerId } from "../lib/run-engine";
+import { launchRun, notifyRun, runEmitter, workerId } from "../lib/run-engine";
 import { decryptText, encryptText } from "../lib/crypto";
 import { getSiteControls, recordActivity } from "../lib/site-controls";
 import {
@@ -417,7 +417,10 @@ router.post("/runs/:runId/retry", async (req, res): Promise<void> => {
     });
     return true;
   });
-  if (shouldLaunch) launchRun(id, false);
+  if (shouldLaunch) {
+    notifyRun(id);
+    launchRun(id, false);
+  }
   res.status(202).json(await runView(id));
 });
 router.post("/runs/:runId/displayed", async (req, res): Promise<void> => {
@@ -429,6 +432,7 @@ router.post("/runs/:runId/displayed", async (req, res): Promise<void> => {
     const exists = (await c.query("SELECT id FROM run_events WHERE run_id=$1 AND step='display'", [id])).rows.length;
     if (!exists) await c.query("INSERT INTO run_events (id,run_id,step,label,status,started_at,ended_at,duration_ms,summary,attempt) VALUES ($1,$2,'display','Browser displays response','completed',statement_timestamp(),clock_timestamp(),GREATEST(0,EXTRACT(EPOCH FROM(clock_timestamp()-statement_timestamp()))*1000)::integer,'Browser confirmed that the saved assistant message was rendered. Duration is acknowledgement processing, not browser paint time.',$3)", [uid(), id, run.attempt]);
   });
+  notifyRun(id);
   res.json(await runView(id));
 });
 router.get("/runs/:runId/events", async (req, res): Promise<void> => {
@@ -440,24 +444,66 @@ router.get("/runs/:runId/events", async (req, res): Promise<void> => {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
   let closed = false;
-  req.on("close", () => { closed = true; });
+  let dirty = false;
+  let wake: (() => void) | null = null;
+  const eventName = `run:${id}`;
+  const onEvent = () => {
+    dirty = true;
+    if (wake) { const fn = wake; wake = null; fn(); }
+  };
+  const onClose = () => {
+    closed = true;
+    if (wake) { const fn = wake; wake = null; fn(); }
+  };
+  runEmitter.on(eventName, onEvent);
+  req.on("close", onClose);
+  const waitForUpdate = () => new Promise<"event" | "timeout">((resolve) => {
+    if (closed || dirty) { resolve("event"); return; }
+    let settled = false;
+    const done = (reason: "event" | "timeout") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (wake === onWake) wake = null;
+      resolve(reason);
+    };
+    const onWake = () => done("event");
+    const timer = setTimeout(() => done("timeout"), 5000);
+    wake = onWake;
+  });
   let last = "";
+  const deadline = Date.now() + 50_000;
+  let timeouts = 0;
+  let shouldRecover = true;
   // Bounded connection lifetime; EventSource automatically reconnects and rehydrates.
-  for (let tick = 0; tick < 100 && !closed; tick++) {
-    try {
-      if (tick % 20 === 0) await recoverInterrupted(owned.project_id);
-      const run = await runView(id);
-      const snapshot = JSON.stringify(run);
-      if (snapshot !== last) { res.write(`event: run\ndata: ${snapshot}\n\n`); last = snapshot; }
-      else if (tick % 10 === 0) res.write(": heartbeat\n\n");
-      if (run.status !== "running") break;
-    } catch {
-      res.write("event: stream-error\ndata: {\"error\":\"Connection interrupted. Reconnecting will reload saved events.\"}\n\n");
-      break;
+  try {
+    while (!closed && Date.now() < deadline) {
+      dirty = false;
+      try {
+        if (shouldRecover) {
+          await recoverInterrupted(owned.project_id);
+          shouldRecover = false;
+        }
+        const run = await runView(id);
+        const snapshot = JSON.stringify(run);
+        if (snapshot !== last) { res.write(`event: run\ndata: ${snapshot}\n\n`); last = snapshot; }
+        else res.write(": heartbeat\n\n");
+        if (run.status !== "running") break;
+      } catch {
+        res.write("event: stream-error\ndata: {\"error\":\"Connection interrupted. Reconnecting will reload saved events.\"}\n\n");
+        break;
+      }
+      const reason = await waitForUpdate();
+      if (reason === "timeout") {
+        timeouts++;
+        if (timeouts % 2 === 0) shouldRecover = true;
+      }
     }
-    await new Promise(resolve => setTimeout(resolve, 500));
+  } finally {
+    runEmitter.off(eventName, onEvent);
+    req.off("close", onClose);
+    res.end();
   }
-  res.end();
 });
 
 export default router;

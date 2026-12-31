@@ -344,15 +344,15 @@ export default function WorkspacePage({ projectIdOverride }: { projectIdOverride
   const runs = useMemo(() => [...(ws.data?.runs ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [ws.data]);
   const [selRun, setSelRun] = useState<string | null>(null);
   const runId = selRun ?? runs[0]?.id ?? null;
+  const [live, setLive] = useState(false);
   const runQ = useGetRun(runId ?? "", {
     query: {
       enabled: !!runId,
       queryKey: getGetRunQueryKey(runId ?? ""),
-      refetchInterval: (q) => (q.state.data && TERMINAL.includes(q.state.data.status) ? false : 3000),
+      refetchInterval: (q) => (live || (q.state.data && TERMINAL.includes(q.state.data.status)) ? false : 3000),
     },
   });
   const run = runQ.data;
-  const [live, setLive] = useState(false);
 
   useEffect(() => {
     if (!runId) return;
