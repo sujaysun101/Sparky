@@ -2,4 +2,12 @@ node_modules
 .env
 .env.*
 dist
-.git
+.git/
+.github/
+legacy/
+docs/
+tests/
+artifacts/mockup-sandbox/
+*.md
+*.png
+*.tsbuildinfo
