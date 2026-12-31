@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { type FormEvent, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useCreateWorkspace,
@@ -20,7 +19,6 @@ import {
 import { ArrowRightLeft, Ban, Building2, Check, Copy, Loader2, Plus, Send, UserMinus } from "lucide-react";
 import { errMsg } from "@/lib/sparky";
 import { trackEvent } from "@/lib/analytics";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 
 type WorkspaceControlsProps = {
   workspaces: OwnerWorkspace[];
@@ -33,19 +31,35 @@ export function WorkspaceControls({ workspaces, selectedWorkspaceId, onSelect, l
   const queryClient = useQueryClient();
   const createWorkspace = useCreateWorkspace();
   const createInvite = useCreateWorkspaceInvite();
-  const teamForm = useForm<{ name: string }>({ defaultValues: { name: "" } });
+  const [teamName, setTeamName] = useState("");
+  const [teamNameError, setTeamNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteLinks, setInviteLinks] = useState<Record<string, { url: string; expiresAt: string }>>({});
   const [copiedTeamId, setCopiedTeamId] = useState<string | null>(null);
   const fieldCls = "w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-  async function createTeam(values: { name: string }) {
+  async function createTeam(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = teamName.trim();
+    if (!trimmed) {
+      setTeamNameError("Enter a team name.");
+      return;
+    }
+    if (trimmed.length < 2) {
+      setTeamNameError("Use at least 2 characters.");
+      return;
+    }
+    if (trimmed.length > 80) {
+      setTeamNameError("Keep the name under 80 characters.");
+      return;
+    }
+    setTeamNameError(null);
     setError(null);
     try {
-      const created = await createWorkspace.mutateAsync({ data: { name: values.name.trim() } });
+      const created = await createWorkspace.mutateAsync({ data: { name: trimmed } });
       trackEvent("team_created");
       await queryClient.invalidateQueries({ queryKey: getListWorkspacesQueryKey() });
-      teamForm.reset();
+      setTeamName("");
       onSelect(created.id);
     } catch (err) {
       setError(errMsg(err));
@@ -106,46 +120,42 @@ export function WorkspaceControls({ workspaces, selectedWorkspaceId, onSelect, l
           <span className="hidden text-xs font-medium text-primary group-open:inline">Close</span>
         </summary>
         <div className="mt-4 space-y-4 border-t border-border/70 pt-4">
-          <Form {...teamForm}>
-            <form onSubmit={teamForm.handleSubmit(createTeam)} className="flex flex-col gap-2 sm:flex-row">
-              <FormField
-                control={teamForm.control}
+          <form onSubmit={(event) => void createTeam(event)} className="flex flex-col gap-2 sm:flex-row">
+            <div className="min-w-0 flex-1 space-y-2">
+              <label htmlFor="new-team-name" className="sr-only">New team name</label>
+              <input
+                id="new-team-name"
                 name="name"
-                rules={{
-                  required: "Enter a team name.",
-                  minLength: { value: 2, message: "Use at least 2 characters." },
-                  maxLength: { value: 80, message: "Keep the name under 80 characters." },
+                value={teamName}
+                onChange={(event) => {
+                  setTeamName(event.target.value);
+                  if (teamNameError) setTeamNameError(null);
                 }}
-                render={({ field }) => (
-                  <FormItem className="min-w-0 flex-1">
-                    <FormLabel className="sr-only">New team name</FormLabel>
-                    <FormControl>
-                      <input
-                        {...field}
-                        data-testid="input-team-name"
-                        className={fieldCls}
-                        placeholder="Team name"
-                        aria-label="New team name"
-                        minLength={2}
-                        maxLength={80}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                data-testid="input-team-name"
+                className={fieldCls}
+                placeholder="Team name"
+                aria-label="New team name"
+                aria-invalid={Boolean(teamNameError)}
+                minLength={2}
+                maxLength={80}
               />
-              <button
-                type="submit"
-                data-testid="button-create-team"
-                disabled={createWorkspace.isPending}
-                aria-label="Create team workspace"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60"
-              >
-                {createWorkspace.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-                Create team
-              </button>
-            </form>
-          </Form>
+              {teamNameError && (
+                <p role="alert" className="text-[0.8rem] font-medium text-destructive">
+                  {teamNameError}
+                </p>
+              )}
+            </div>
+            <button
+              type="submit"
+              data-testid="button-create-team"
+              disabled={createWorkspace.isPending}
+              aria-label="Create team workspace"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60"
+            >
+              {createWorkspace.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+              Create team
+            </button>
+          </form>
 
           {workspaces.filter(workspace => workspace.kind === "team").length === 0 ? (
             <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-xs leading-5 text-muted-foreground">Create a team to share selected projects with collaborators. Your personal workspace stays private.</p>

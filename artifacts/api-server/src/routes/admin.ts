@@ -25,10 +25,6 @@ router.get("/site-status", async (_req, res, next) => {
 // All routes below are strictly admin-only and return 404 for non-admins.
 router.use("/admin", requireAdmin);
 
-router.get("/admin/me", (_req, res) => {
-  res.json({ isAdmin: true, encryptionActive: isEncryptionEnabled() });
-});
-
 router.get("/admin/overview", async (_req, res, next) => {
   try {
     const dbStart = Date.now();
@@ -39,10 +35,8 @@ router.get("/admin/overview", async (_req, res, next) => {
       countsRes,
       runsByStatusRes,
       projectsByLangRes,
-      projectsByLevelRes,
       runsByModeRes,
       aiUsageRes,
-      dailyActivityRes,
       recentActivityRes,
       actorsRes,
       suspendedRes,
@@ -63,7 +57,6 @@ router.get("/admin/overview", async (_req, res, next) => {
       `),
       query(`SELECT status, count(*)::int AS count FROM runs GROUP BY status`),
       query(`SELECT language, count(*)::int AS count FROM projects GROUP BY language ORDER BY count DESC`),
-      query(`SELECT level, count(*)::int AS count FROM projects GROUP BY level ORDER BY count DESC`),
       query(`SELECT mode, count(*)::int AS count FROM runs GROUP BY mode ORDER BY count DESC`),
       query(`
         SELECT
@@ -74,15 +67,6 @@ router.get("/admin/overview", async (_req, res, next) => {
           COALESCE(AVG(duration_ms), 0)::int AS avg_ai_ms
         FROM run_events
         WHERE step = 'ai' AND status = 'completed'
-      `),
-      query(`
-        SELECT
-          to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day,
-          count(*)::int AS runs
-        FROM runs
-        WHERE created_at > now() - interval '14 days'
-        GROUP BY 1
-        ORDER BY 1 ASC
       `),
       query(`
         SELECT id, actor_hash, actor_kind, event_type, status, metadata, created_at
@@ -187,9 +171,7 @@ router.get("/admin/overview", async (_req, res, next) => {
       breakdowns: {
         runsByStatus: runsByStatusRes.rows.map((r) => ({ status: r.status, count: Number(r.count) })),
         projectsByLanguage: projectsByLangRes.rows.map((r) => ({ language: r.language, count: Number(r.count) })),
-        projectsByLevel: projectsByLevelRes.rows.map((r) => ({ level: r.level, count: Number(r.count) })),
         runsByMode: runsByModeRes.rows.map((r) => ({ mode: r.mode, count: Number(r.count) })),
-        dailyRuns: dailyActivityRes.rows.map((r) => ({ day: r.day, runs: Number(r.runs) })),
       },
       recentActivity: recentActivityRes.rows.map((r) => ({
         id: r.id,

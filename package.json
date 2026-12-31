@@ -9,11 +9,8 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "build:workspace": "pnpm run build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck",
     "test": "pnpm --filter @workspace/api-server test"
-  },
-  "dependencies": {
-    "@replit/connectors-sdk": "^0.4.3"
   },
   "devDependencies": {
     "prettier": "^3.9.10",

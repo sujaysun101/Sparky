@@ -139,13 +139,7 @@ router.post("/workspaces", guest, async (req, res): Promise<void> => {
 router.post("/workspaces/:workspaceId/invites", guest, async (req, res): Promise<void> => {
   const owner = signedIn(req);
   const id = workspaceId(req.params.workspaceId);
-  const membership = (await query(
-    "SELECT w.kind,wm.role FROM workspaces w JOIN workspace_members wm ON wm.workspace_id=w.id WHERE w.id=$1 AND wm.user_id=$2",
-    [id, owner.id],
-  )).rows[0];
-  if (!hasTeamOwnerAccess(membership)) {
-    throw new HttpError(404, "Team workspace not found.");
-  }
+  await assertTeamOwner(id, owner.id);
   const recent = (await query(
     "SELECT count(*)::int AS n FROM workspace_invites WHERE workspace_id=$1 AND created_by=$2 AND created_at>now()-interval '24 hours'",
     [id, owner.id],
