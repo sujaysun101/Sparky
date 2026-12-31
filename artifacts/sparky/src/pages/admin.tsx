@@ -56,9 +56,7 @@ interface AdminOverview {
   breakdowns: {
     runsByStatus: Array<{ status: string; count: number }>;
     projectsByLanguage: Array<{ language: string; count: number }>;
-    projectsByLevel: Array<{ level: string; count: number }>;
     runsByMode: Array<{ mode: string; count: number }>;
-    dailyRuns: Array<{ day: string; runs: number }>;
   };
   recentActivity: Array<{
     id: string;

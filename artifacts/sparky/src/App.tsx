@@ -1,8 +1,6 @@
 import { Component, type ReactNode, useEffect, useRef } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
-import { Toaster } from '@/components/ui/toaster';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { SettingsProvider } from '@/lib/settings';
 import NotFound from '@/pages/not-found';
 import Home, { Logo } from '@/pages/home';
@@ -167,7 +165,7 @@ function Router() {
   }
 
   return (
-    <RoutedErrorBoundary>
+    <ErrorBoundary resetKey={location}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={routeKey}
@@ -180,7 +178,7 @@ function Router() {
           {page}
         </motion.div>
       </AnimatePresence>
-    </RoutedErrorBoundary>
+    </ErrorBoundary>
   );
 }
 
@@ -353,11 +351,6 @@ function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 
-function RoutedErrorBoundary({ children }: { children: ReactNode }) {
-  const [location] = useLocation();
-  return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
-}
-
 function ClerkProviderWithRoutes() {
   const [, setLocation] = useLocation();
 
@@ -415,18 +408,15 @@ function App() {
   return (
     <SettingsProvider>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <WouterRouter base={basePath}>
-            {guestOnly ? (
-              <Router />
-            ) : (
-              <ClerkErrorBoundary>
-                <ClerkProviderWithRoutes />
-              </ClerkErrorBoundary>
-            )}
-          </WouterRouter>
-          <Toaster />
-        </TooltipProvider>
+        <WouterRouter base={basePath}>
+          {guestOnly ? (
+            <Router />
+          ) : (
+            <ClerkErrorBoundary>
+              <ClerkProviderWithRoutes />
+            </ClerkErrorBoundary>
+          )}
+        </WouterRouter>
       </QueryClientProvider>
     </SettingsProvider>
   );

@@ -28,7 +28,7 @@ export default function InvitePage({ token }: { token: string }) {
         queryClient.invalidateQueries({ queryKey: getListWorkspacesQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() }),
       ]);
-      setLocation("/user-portal");
+      setLocation("/workspace");
     }).catch(err => {
       setError(errMsg(err));
     });
