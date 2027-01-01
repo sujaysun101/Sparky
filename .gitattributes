@@ -1,0 +1,5 @@
+# Archived legacy Next.js scaffold (explicitly noted as archival in README.md)
+legacy/** linguist-vendored
+
+# Third-party generated/copied shadcn-ui primitive components
+artifacts/**/src/components/ui/** linguist-vendored
